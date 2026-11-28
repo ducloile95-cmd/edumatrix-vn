@@ -38,7 +38,7 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
     if (file.size > MAX_FILE_BYTES) return setFileError("File vượt quá 2 MB");
     setReading(true);
     try {
-      // Tai luoi + ban universal: khong tao Web Worker (CSP default-src 'self').
+      // Tai luoi. Luu y: fflate van tao blob: Worker cho phan XML >= 512KB; CSP hien tai chan -> file lon se loi.
       const { readSheet } = await import("read-excel-file/universal");
       const rows = (await readSheet(file)) as unknown as SheetCell[][];
       setResult(parseStandardLessonRows(rows, subjects, existing.data ?? []));

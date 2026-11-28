@@ -52,6 +52,7 @@ function integer(cell: SheetCell): number | null {
 
 interface LessonGroup {
   row: number;
+  lessonNo: string;
   cells: SheetCell[];
   activities: StandardLessonInput["activities"];
   errors: ImportIssue[];
@@ -82,13 +83,14 @@ export function parseStandardLessonRows(
   // Gom dong: dong co "STT bai" mo bai moi, cac dong sau la hoat dong cua bai do.
   const groups: LessonGroup[] = [];
   const seenLessonNos = new Set<string>();
-  let current: LessonGroup | null = null;
+  let current = null as LessonGroup | null;
   for (const [index, cells] of rows.slice(1).entries()) {
     const rowNumber = index + 2;
     if (cells.every((cell) => text(cell) === "")) continue;
     const lessonNo = text(cellOf(cells, "lessonNo"));
-    if (lessonNo) {
-      current = { row: rowNumber, cells, activities: [], errors: [] };
+    // STT keo xuong moi dong hoat dong (fill-down) = van la bai dang xet, khong mo bai moi.
+    if (lessonNo && lessonNo !== current?.lessonNo) {
+      current = { row: rowNumber, lessonNo, cells, activities: [], errors: [] };
       if (seenLessonNos.has(lessonNo)) current.errors.push({ row: rowNumber, message: `Dòng ${rowNumber}: STT bài "${lessonNo}" bị trùng` });
       seenLessonNos.add(lessonNo);
       groups.push(current);

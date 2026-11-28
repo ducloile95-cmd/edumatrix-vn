@@ -112,10 +112,26 @@ describe("parseStandardLessonRows", () => {
     ]);
   });
 
-  test("rejects a repeated lesson number", () => {
-    const result = parseStandardLessonRows([TEMPLATE_HEADERS, lessonRow(), lessonRow({ "Tên bài": "Khác" })], subjects, []);
+  test("treats the same lesson number filled down on activity rows as one lesson", () => {
+    const result = parseStandardLessonRows([
+      TEMPLATE_HEADERS,
+      lessonRow(),
+      row({ "STT bài": 1, "Mã môn": "TOAN", "Tên bài": "Phân số", "Tên hoạt động": "Bài mới", "Phút hoạt động": 50 }),
+    ], subjects, []);
+    expect(result.errors).toEqual([]);
     expect(result.lessons).toHaveLength(1);
-    expect(result.errors).toEqual([{ row: 3, message: "Dòng 3: STT bài \"1\" bị trùng" }]);
+    expect(result.lessons[0].input.activities.map((activity) => activity.name)).toEqual(["Khởi động", "Bài mới"]);
+  });
+
+  test("rejects a lesson number repeated after another lesson", () => {
+    const result = parseStandardLessonRows([
+      TEMPLATE_HEADERS,
+      lessonRow(),
+      lessonRow({ "STT bài": 2, "Tên bài": "Hình học" }),
+      lessonRow({ "Tên bài": "Khác" }),
+    ], subjects, []);
+    expect(result.lessons).toHaveLength(2);
+    expect(result.errors).toEqual([{ row: 4, message: "Dòng 4: STT bài \"1\" bị trùng" }]);
   });
 
   test("skips duplicates of the library and of earlier lessons in the file", () => {
