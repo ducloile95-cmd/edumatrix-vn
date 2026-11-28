@@ -14,6 +14,7 @@ import { db } from "@/services/firebase/firestoreClient";
 import { COLLECTIONS } from "@/constants/collections";
 import type { LessonPlanDoc, SessionDoc } from "@/types/academic";
 import { invalidateLessonPlanQueries } from "@/hooks/queryInvalidation";
+import { GenerateClassLessonPlansButton } from "@/features/lesson-plans/components/GenerateClassLessonPlansButton";
 
 type TeachingSession = SessionDoc & { id: string; courseId?: string };
 type SessionWithPlan = TeachingSession & { linkedPlan?: (LessonPlanDoc & { id: string }) };
@@ -132,6 +133,11 @@ export function TeachingSessionWorkspace({ onEditLessonPlan, onCreateLessonPlan 
               ]}
               onChange={setSelectedClassId}
             />
+            {selectedClassId !== "all" && (
+              <div className="flex items-end">
+                <GenerateClassLessonPlansButton classId={selectedClassId} />
+              </div>
+            )}
           </FilterToolbar>
 
           <DataListPanel className="rounded-card border border-neutral-200 bg-neutral-0 shadow-xs min-h-0">
