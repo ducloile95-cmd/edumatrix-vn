@@ -119,6 +119,12 @@ export async function listCourseCurriculumItems(courseId: string, version: numbe
   }));
 }
 
+export async function getCourseCurriculumItem(id: string): Promise<(CourseCurriculumItemDoc & { id: string }) | null> {
+  const snap = await getDoc(doc(db, COLLECTIONS.COURSE_CURRICULUM_ITEMS, id));
+  if (!snap.exists()) return null;
+  return { id: snap.id, ...decodeCourseCurriculumItemDoc(snap.data(), `${COLLECTIONS.COURSE_CURRICULUM_ITEMS}/${snap.id}`) };
+}
+
 export async function updateCourseCurriculumItem(
   id: string,
   input: Partial<Pick<CourseCurriculumItemDoc, "title" | "standardLessonId" | "durationMinutes" | "subjectId" | "status">>,
