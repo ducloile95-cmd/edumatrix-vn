@@ -10,6 +10,7 @@ import { importStandardLessons, listAllStandardLessons } from "@/services/firest
 import { listSubjects } from "@/services/firestore/subjects";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const TOO_BIG_TO_READ = "File quá lớn để đọc trên trình duyệt. Hãy chia thành nhiều file nhỏ hơn (khoảng 100 bài mỗi file) rồi nhập lần lượt.";
 
 export function StandardLessonImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { firebaseUser } = useAuth();
@@ -38,9 +39,14 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
     if (file.size > MAX_FILE_BYTES) return setFileError("File vượt quá 2 MB");
     setReading(true);
     try {
-      // Tai luoi. Luu y: fflate van tao blob: Worker cho phan XML >= 512KB; CSP hien tai chan -> file lon se loi.
-      const { readSheet } = await import("read-excel-file/universal");
-      const rows = (await readSheet(file)) as unknown as SheetCell[][];
+      // Tai luoi. CSP chan blob: Worker (giu nguyen co chu dich) -> tu choi som file ma fflate se can worker.
+      const [{ readSheet }, { needsUnzipWorker }] = await Promise.all([
+        import("read-excel-file/universal"),
+        import("@/features/lesson-plans/utils/xlsxWorkerCheck"),
+      ]);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (needsUnzipWorker(bytes)) return setFileError(TOO_BIG_TO_READ);
+      const rows = (await readSheet(bytes)) as unknown as SheetCell[][];
       setResult(parseStandardLessonRows(rows, subjects, existing.data ?? []));
     } catch {
       setFileError("Không đọc được file Excel. Hãy dùng file mẫu và lưu ở định dạng .xlsx.");
