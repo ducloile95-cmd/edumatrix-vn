@@ -106,4 +106,31 @@ describe("listLessonPlans", () => {
     expect(transactionUpdate).toHaveBeenCalledWith("sessions/session-old", expect.objectContaining({ lessonPlanId: null }));
     expect(transactionUpdate).toHaveBeenCalledWith("sessions/session-new", expect.objectContaining({ lessonPlanId: "plan-1" }));
   });
+
+  test("createLessonPlan never writes the UI-only isStandardLesson flag", async () => {
+    transactionGet.mockResolvedValue({ exists: () => false });
+    await createLessonPlan({ status: "draft", classId: "class-1", sessionId: null, isStandardLesson: false } as never, "teacher-1");
+    const written = transactionSet.mock.calls[0][1] as Record<string, unknown>;
+    expect(written).not.toHaveProperty("isStandardLesson");
+  });
+
+  test("createLessonPlan writes curriculum links when given", async () => {
+    transactionGet.mockResolvedValue({ exists: () => false });
+    await createLessonPlan(
+      { status: "draft", classId: "class-1", sessionId: null } as never,
+      "teacher-1",
+      null,
+      { sourceStandardLessonId: "std-1", curriculumItemId: "course-1_v1_s001" },
+    );
+    const written = transactionSet.mock.calls[0][1] as Record<string, unknown>;
+    expect(written.sourceStandardLessonId).toBe("std-1");
+    expect(written.curriculumItemId).toBe("course-1_v1_s001");
+  });
+
+  test("updateLessonPlan never writes the UI-only isStandardLesson flag", async () => {
+    transactionGet.mockResolvedValue({ exists: () => true, data: () => ({ sessionId: null }) });
+    await updateLessonPlan("plan-1", { status: "draft", classId: "class-1", sessionId: null, isStandardLesson: false } as never);
+    const written = transactionUpdate.mock.calls[0][1] as Record<string, unknown>;
+    expect(written).not.toHaveProperty("isStandardLesson");
+  });
 });

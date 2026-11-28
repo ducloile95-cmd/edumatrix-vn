@@ -21,7 +21,31 @@ function driveFields(metadata?: LessonPlanDriveAttachment | null) {
   };
 }
 
-export async function createLessonPlan(input: LessonPlanFormValues, actorUid: string, driveAttachment?: LessonPlanDriveAttachment | null): Promise<string> {
+export interface LessonPlanLinks {
+  sourceStandardLessonId: string | null;
+  curriculumItemId: string | null;
+}
+
+/** isStandardLesson chi la co UI; rules validLessonPlanData (hasOnly) tu choi truong nay. */
+function lessonPlanFields(input: LessonPlanFormValues) {
+  const { isStandardLesson, ...fields } = input;
+  void isStandardLesson;
+  return {
+    ...fields,
+    classId: nullable(input.classId),
+    courseId: nullable(input.courseId),
+    subjectId: nullable(input.subjectId),
+    sessionId: nullable(input.sessionId),
+    attachmentUrl: nullable(input.attachmentUrl),
+  };
+}
+
+export async function createLessonPlan(
+  input: LessonPlanFormValues,
+  actorUid: string,
+  driveAttachment?: LessonPlanDriveAttachment | null,
+  links?: LessonPlanLinks,
+): Promise<string> {
   const ref = doc(collection(db, COLLECTIONS.LESSON_PLANS));
   await runTransaction(db, async (transaction) => {
     const sessionRef = input.sessionId ? doc(db, COLLECTIONS.SESSIONS, input.sessionId) : null;
@@ -34,13 +58,9 @@ export async function createLessonPlan(input: LessonPlanFormValues, actorUid: st
     }
 
     transaction.set(ref, {
-      ...input,
-      classId: nullable(input.classId),
-      courseId: nullable(input.courseId),
-      subjectId: nullable(input.subjectId),
-      sessionId: nullable(input.sessionId),
-      attachmentUrl: nullable(input.attachmentUrl),
+      ...lessonPlanFields(input),
       ...driveFields(driveAttachment),
+      ...(links ? { sourceStandardLessonId: links.sourceStandardLessonId, curriculumItemId: links.curriculumItemId } : {}),
       createdBy: actorUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -74,12 +94,7 @@ export async function updateLessonPlan(id: string, input: LessonPlanFormValues, 
     }
 
     transaction.update(planRef, {
-      ...input,
-      classId: nullable(input.classId),
-      courseId: nullable(input.courseId),
-      subjectId: nullable(input.subjectId),
-      sessionId: nullable(input.sessionId),
-      attachmentUrl: nullable(input.attachmentUrl),
+      ...lessonPlanFields(input),
       ...(driveAttachment === undefined ? {} : driveFields(driveAttachment)),
       updatedAt: serverTimestamp(),
     });
