@@ -188,7 +188,20 @@ Dùng rule `standard_lessons` create hiện có: `isStaff()`, `createdBy == uid`
 - Đồng bộ ngược: sửa bài chuẩn không cập nhật các giáo án đã tạo trước đó.
 - Hướng B (chép giáo án từ lớp khác).
 
-## 8. Thứ tự triển khai
+## 8. Điều chỉnh khi lập kế hoạch (2026-11-28)
+
+Các mục dưới đây được ưu tiên hơn nội dung tương ứng ở các phần trên:
+- `standardLessonToDraft` đặt ở `src/utils/standardLessonToDraft.ts`, vì service không import từ `src/features`.
+- `TeachingSessionWorkspace` chỉ tải các buổi trong khoảng −30/+14 ngày.
+  - Nút "Tạo nháp từ khung chương trình" chỉ hiện khi đã chọn một lớp cụ thể.
+  - N được tính khi bấm (`prepareLessonPlanGeneration`), rồi mới hiện hộp xác nhận "Tạo N bản nháp?".
+- `importStandardLessons` dùng **một** `writeBatch`. Mỗi file tối đa 300 bài, dưới giới hạn 500 thao tác, nên lần nhập là nguyên tử và không cần chia batch 400.
+- Không export `activitySchema`. Parser tự kiểm tra hoạt động, kèm số dòng trong thông báo lỗi.
+- Thư viện đọc Excel dùng đường dẫn `read-excel-file/universal`. Bản `/browser` tạo Web Worker và có thể bị CSP `default-src 'self'` chặn.
+- Sửa lỗi có sẵn: `createLessonPlan` / `updateLessonPlan` không ghi trường UI `isStandardLesson` lên Firestore nữa. Rules `validLessonPlanData` dùng `hasOnly` nên sẽ từ chối trường này.
+- Bản nháp giáo án có `subjectId: null` khi môn của bài chuẩn không thuộc `subjectIds` của lớp, vì rules `lessonPlanLinksBelongTogether` sẽ từ chối.
+
+## 9. Thứ tự triển khai
 
 1. Phần A: 3.1 → 3.2 → 3.3 → 3.4. Phần này có giá trị riêng ngay khi xong.
 2. Phần C: 4.3 (parser và test) → service ghi → modal → file mẫu.
