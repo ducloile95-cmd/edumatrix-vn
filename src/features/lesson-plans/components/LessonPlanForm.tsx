@@ -32,12 +32,16 @@ import {
 import { lessonPlanFormSchema, type LessonPlanFormValues } from "@/schemas/lessonPlan";
 import type { LessonPlanDoc, LessonPlanDriveAttachment } from "@/types/academic";
 import { invalidateLessonPlanQueries } from "@/hooks/queryInvalidation";
+import { pickCreateLinks, type SessionCreateLinks } from "@/utils/standardLessonToDraft";
 
 interface LessonPlanFormProps {
   /** Neu co gia tri => form o che do sua. */
   editingPlan?: (LessonPlanDoc & { id: string }) | null;
   onDone?: () => void;
   initialValues?: Partial<LessonPlanFormValues>;
+  /** Lien ket khung chuong trinh khi form duoc dien san tu bai chuan. */
+  createLinks?: SessionCreateLinks | null;
+  prefillNotice?: string;
 }
 
 const DEFAULT_VALUES: LessonPlanFormValues = {
@@ -80,7 +84,7 @@ function driveAttachmentFromPlan(plan?: LessonPlanDoc | null): LessonPlanDriveAt
   };
 }
 
-export function LessonPlanForm({ editingPlan, onDone, initialValues }: LessonPlanFormProps) {
+export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks, prefillNotice }: LessonPlanFormProps) {
   const { firebaseUser } = useAuth();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
@@ -187,7 +191,7 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues }: LessonPla
   const saveMutation = useMutation({
     mutationFn: async (values: LessonPlanFormValues) => {
       if (isEditing) await updateLessonPlan(editingPlan.id, values, driveAttachment);
-      else await createLessonPlan(values, firebaseUser?.uid ?? "unknown", driveAttachment);
+      else await createLessonPlan(values, firebaseUser?.uid ?? "unknown", driveAttachment, pickCreateLinks(createLinks, values.sessionId));
     },
     onSuccess: () => {
       removeLessonPlanDraft(uid, watchedValues.classId, watchedValues.sessionId);
@@ -254,6 +258,11 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues }: LessonPla
 
   return (
     <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))} className="flex h-full min-h-0 flex-col">
+      {prefillNotice && !isEditing && (
+        <p className="shrink-0 border-b border-primary-100 bg-primary-50 px-4 py-2 text-sm text-primary-800" role="status">
+          {prefillNotice}
+        </p>
+      )}
       {/* Popup ngang: 1 cột trái gọn (thông tin/mục tiêu/chuẩn bị/đính kèm) + 1 cột phải nội dung chính (tiến trình buổi học). Không tab, không phân nhánh. */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(360px,400px)_minmax(0,1fr)] lg:overflow-hidden 2xl:grid-cols-[minmax(380px,420px)_minmax(0,1fr)]">
         <div className="space-y-4 border-b border-neutral-200 bg-neutral-100/70 p-4 lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5">

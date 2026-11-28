@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { listClasses } from "@/services/firestore/classes";
+import { loadSessionDraft } from "@/services/firestore/lessonPlanGeneration";
 import { Modal } from "@/components/ui/Modal";
 import { Tabs, Tab } from "@/components/ui/Tabs";
 import { LessonPlanForm } from "@/features/lesson-plans/components/LessonPlanForm";
@@ -17,6 +20,15 @@ export default function LessonPlansPage() {
   const [formOpen, setFormOpen] = useState(() => searchParams.get("create") === "lesson-plan");
   const [editingPlan, setEditingPlan] = useState<(LessonPlanDoc & { id: string }) | null>(null);
   const [initialSession, setInitialSession] = useState<InitialSession | null>(null);
+  const { data: classes = [] } = useQuery({ queryKey: ["classes"], queryFn: listClasses });
+  const sessionClass = initialSession ? classes.find((item) => item.id === initialSession.classId) ?? null : null;
+  const prefill = useQuery({
+    queryKey: ["lesson-plan-prefill", initialSession?.id],
+    queryFn: () => loadSessionDraft(initialSession as InitialSession, sessionClass as NonNullable<typeof sessionClass>),
+    enabled: !!initialSession?.curriculumItemId && !!sessionClass,
+    staleTime: 0,
+  });
+  const prefillDraft = initialSession ? prefill.data ?? null : null;
 
   const changeWorkspace = (ws: string) => {
     setSearchParams((current) => {
@@ -67,7 +79,7 @@ export default function LessonPlansPage() {
   // Pre-fill fields for standard vs session lesson plan in mode
   // Giu tham chieu on dinh: LessonPlanForm reset form moi khi initialValues doi (truoc day doi moi lan render).
   const formInitialValues = useMemo(() => (initialSession
-    ? {
+    ? prefillDraft?.values ?? {
         classId: initialSession.classId,
         sessionId: initialSession.id,
         courseId: initialSession.courseId || null,
@@ -77,7 +89,7 @@ export default function LessonPlansPage() {
     ? {
         isStandardLesson: true,
       }
-    : undefined), [activeWorkspace, initialSession]);
+    : undefined), [activeWorkspace, initialSession, prefillDraft]);
 
   return (
     <div className="flex flex-col h-full bg-neutral-50">
@@ -124,11 +136,17 @@ export default function LessonPlansPage() {
         bodyClassName="flex flex-col overflow-hidden"
         title={editingPlan ? "Sửa giáo án" : "Soạn giáo án mới"}
       >
-        <LessonPlanForm
-          editingPlan={editingPlan}
-          onDone={handleDone}
-          {...(formInitialValues ? { initialValues: formInitialValues } : {})}
-        />
+        {prefill.isLoading ? (
+          <p className="p-6 text-sm text-neutral-500">Đang điền sẵn từ bài chuẩn…</p>
+        ) : (
+          <LessonPlanForm
+            editingPlan={editingPlan}
+            onDone={handleDone}
+            createLinks={prefillDraft?.createLinks ?? null}
+            {...(prefillDraft ? { prefillNotice: `Đã điền sẵn từ bài chuẩn: ${prefillDraft.sourceTitle}` } : {})}
+            {...(formInitialValues ? { initialValues: formInitialValues } : {})}
+          />
+        )}
       </Modal>
     </div>
   );
