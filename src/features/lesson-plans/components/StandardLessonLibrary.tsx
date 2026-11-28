@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Check, Edit3, Archive, ArrowRight, CornerUpLeft } from "lucide-react";
+import { Plus, Search, Check, Edit3, Archive, ArrowRight, CornerUpLeft, FileUp } from "lucide-react";
+import { StandardLessonImportModal } from "@/features/lesson-plans/components/StandardLessonImportModal";
 import { Button } from "@/components/ui/Button";
 import { DataListPanel } from "@/components/ui/dataListLayout";
 import { FilterSelect, FilterToolbar } from "@/components/ui/FilterToolbar";
@@ -30,6 +31,7 @@ export function StandardLessonLibrary({ onEdit, onCreateNew }: StandardLessonLib
   const [subjectId, setSubjectId] = useState<string>("");
   const [approvalStatus, setApprovalStatus] = useState<StandardLessonApprovalStatus | "">("");
   const [page] = useState(1);
+  const [importOpen, setImportOpen] = useState(false);
 
   // Custom confirm dialog state
   const [confirmAction, setConfirmAction] = useState<{
@@ -140,7 +142,10 @@ export function StandardLessonLibrary({ onEdit, onCreateNew }: StandardLessonLib
           onChange={(val) => setApprovalStatus(val as StandardLessonApprovalStatus | "")}
         />
 
-        <div className="flex items-end">
+        <div className="flex items-end gap-2">
+          <Button onClick={() => setImportOpen(true)} className="flex items-center gap-2 w-full sm:w-auto">
+            <FileUp className="h-4 w-4" /> Nhập từ Excel
+          </Button>
           <Button onClick={onCreateNew} variant="primary" className="flex items-center gap-2 w-full sm:w-auto">
             <Plus className="h-4 w-4" /> Soạn bài chuẩn
           </Button>
@@ -292,6 +297,8 @@ export function StandardLessonLibrary({ onEdit, onCreateNew }: StandardLessonLib
           )}
         </div>
       </DataListPanel>
+
+      <StandardLessonImportModal open={importOpen} onClose={() => setImportOpen(false)} />
 
       {/* Confirmation Dialog */}
       <Modal

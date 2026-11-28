@@ -1,0 +1,137 @@
+import { useState, type ChangeEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, FileUp } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/feedback/toastContext";
+import { useAuth } from "@/features/auth/hooks/useAuth";
+import { parseStandardLessonRows, type SheetCell, type StandardLessonImportResult } from "@/features/lesson-plans/utils/standardLessonImport";
+import { importStandardLessons, listAllStandardLessons } from "@/services/firestore/standardLessons";
+import { listSubjects } from "@/services/firestore/subjects";
+
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+export function StandardLessonImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { firebaseUser } = useAuth();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [result, setResult] = useState<StandardLessonImportResult | null>(null);
+  const [reading, setReading] = useState(false);
+
+  const { data: subjects = [] } = useQuery({ queryKey: ["subjects"], queryFn: listSubjects, enabled: open });
+  const existing = useQuery({ queryKey: ["standard-lessons", "all-for-import"], queryFn: () => listAllStandardLessons(), enabled: open });
+
+  function close() {
+    setResult(null);
+    setFileError(null);
+    onClose();
+  }
+
+  async function handleFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    setResult(null);
+    setFileError(null);
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".xlsx")) return setFileError("Chỉ nhận file .xlsx");
+    if (file.size > MAX_FILE_BYTES) return setFileError("File vượt quá 2 MB");
+    setReading(true);
+    try {
+      // Tai luoi + ban universal: khong tao Web Worker (CSP default-src 'self').
+      const { readSheet } = await import("read-excel-file/universal");
+      const rows = (await readSheet(file)) as unknown as SheetCell[][];
+      setResult(parseStandardLessonRows(rows, subjects, existing.data ?? []));
+    } catch {
+      setFileError("Không đọc được file Excel. Hãy dùng file mẫu và lưu ở định dạng .xlsx.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  const importMutation = useMutation({
+    mutationFn: () => importStandardLessons((result?.lessons ?? []).map((lesson) => lesson.input), firebaseUser?.uid ?? ""),
+    onSuccess: (count) => {
+      void queryClient.invalidateQueries({ queryKey: ["standard-lessons"] });
+      showToast({ title: `Đã nhập ${count} bài chuẩn`, description: "Các bài ở trạng thái nháp — gửi duyệt để dùng trong khung chương trình.", tone: "success" });
+      close();
+    },
+    onError: (error) => {
+      showToast({ title: "Nhập thất bại, chưa có bài nào được ghi", description: error instanceof Error ? error.message : String(error), tone: "error" });
+    },
+  });
+
+  const lessonCount = result?.lessons.length ?? 0;
+  const rowErrorCount = result?.errors.filter((error) => error.row > 0).length ?? 0;
+  const fileLevelError = result?.errors.find((error) => error.row === 0);
+  const ready = !!subjects.length && existing.isSuccess;
+
+  return (
+    <Modal open={open} onClose={close} size="2xl" title="Nhập bài chuẩn từ Excel">
+      <div className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <a href="/templates/mau-bai-chuan.xlsx" download className="inline-flex items-center gap-2 text-sm font-semibold text-primary-700 hover:underline">
+            <Download size={16} /> Tải file mẫu
+          </a>
+          <label className={`inline-flex cursor-pointer items-center gap-2 rounded-input border border-neutral-300 px-3 py-2 text-sm font-semibold ${ready ? "" : "pointer-events-none opacity-50"}`}>
+            <FileUp size={16} /> {reading ? "Đang đọc file…" : "Chọn file .xlsx"}
+            <input type="file" accept=".xlsx" className="sr-only" onChange={(event) => void handleFile(event)} disabled={!ready || reading} />
+          </label>
+          {!ready && <span className="text-xs text-neutral-500">Đang tải danh mục môn và thư viện…</span>}
+        </div>
+
+        {fileError && <p className="rounded-card bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{fileError}</p>}
+        {fileLevelError && <p className="rounded-card bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{fileLevelError.message}</p>}
+
+        {result && !fileLevelError && (
+          <>
+            <p className="text-sm text-neutral-700">
+              <strong>{lessonCount}</strong> bài hợp lệ · <strong>{rowErrorCount}</strong> lỗi · <strong>{result.duplicates.length}</strong> trùng (bỏ qua) · <strong>{result.warnings.length}</strong> cảnh báo
+            </p>
+            {lessonCount > 0 && (
+              <div className="max-h-64 overflow-auto rounded-card border border-neutral-200">
+                <table className="w-full text-left text-sm">
+                  <thead className="sticky top-0 bg-neutral-50 text-xs text-neutral-500">
+                    <tr><th className="px-3 py-2">Dòng</th><th className="px-3 py-2">Môn</th><th className="px-3 py-2">Tên bài</th><th className="px-3 py-2">Phút</th><th className="px-3 py-2">Hoạt động</th></tr>
+                  </thead>
+                  <tbody>
+                    {result.lessons.map((lesson) => (
+                      <tr key={lesson.row} className="border-t border-neutral-100">
+                        <td className="px-3 py-1.5">{lesson.row}</td>
+                        <td className="px-3 py-1.5">{lesson.subjectCode}</td>
+                        <td className="px-3 py-1.5">✓ {lesson.input.title}</td>
+                        <td className="px-3 py-1.5">{lesson.input.durationMinutes}</td>
+                        <td className="px-3 py-1.5">{lesson.input.activities.length}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {[
+              { items: result.errors.map((error) => `✗ ${error.message}`), tone: "text-red-700" },
+              { items: result.warnings.map((warning) => `⚠ ${warning.message}`), tone: "text-amber-700" },
+              { items: result.duplicates.map((duplicate) => `Dòng ${duplicate.row}: "${duplicate.title}" đã có trong thư viện, bỏ qua`), tone: "text-neutral-500" },
+            ].filter((group) => group.items.length > 0).map((group) => (
+              <ul key={group.tone} className={`max-h-32 space-y-0.5 overflow-auto text-xs ${group.tone}`}>
+                {group.items.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            ))}
+          </>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-neutral-200 pt-4">
+          <Button onClick={close}>Hủy</Button>
+          <Button
+            variant="primary"
+            disabled={lessonCount === 0 || importMutation.isPending}
+            loading={importMutation.isPending}
+            onClick={() => importMutation.mutate()}
+          >
+            {`Nhập ${lessonCount} bài${rowErrorCount > 0 ? ` (bỏ qua ${rowErrorCount} dòng lỗi)` : ""}`}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
