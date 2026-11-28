@@ -12,12 +12,14 @@ import {
   startAfter,
   Timestamp,
   where,
+  writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { db } from "@/services/firebase/firestoreClient";
 import { COLLECTIONS } from "@/constants/collections";
-import type { StandardLessonDoc, StandardLessonApprovalStatus } from "@/types/academic";
+import { MAX_IMPORT_LESSONS } from "@/constants/standardLessonImport";
+import type { StandardLessonDoc, StandardLessonApprovalStatus, StandardLessonInput } from "@/types/academic";
 
 export async function createStandardLesson(
   input: Omit<StandardLessonDoc, "approvalStatus" | "revision" | "createdBy" | "createdAt" | "updatedAt">,
@@ -38,6 +40,25 @@ export async function createStandardLesson(
     updatedAt: serverTimestamp(),
   });
   return docRef.id;
+}
+
+/** 1 batch duy nhat (<= 300 bai < gioi han 500 thao tac): nhap ca file hoac khong nhap gi. */
+export async function importStandardLessons(lessons: StandardLessonInput[], createdBy: string): Promise<number> {
+  if (lessons.length === 0) return 0;
+  if (lessons.length > MAX_IMPORT_LESSONS) throw new Error("IMPORT_TOO_MANY_LESSONS");
+  const batch = writeBatch(db);
+  lessons.forEach((lesson) => {
+    batch.set(doc(collection(db, COLLECTIONS.STANDARD_LESSONS)), {
+      ...lesson,
+      approvalStatus: "draft",
+      revision: 1,
+      createdBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+  return lessons.length;
 }
 
 export async function getStandardLesson(id: string): Promise<(StandardLessonDoc & { id: string }) | null> {
