@@ -205,6 +205,9 @@ export interface StandardLessonDoc {
   updatedAt: Timestamp;
 }
 
+/** Du lieu bai chuan do nguoi dung nhap; cac truong con lai do service gan khi ghi. */
+export type StandardLessonInput = Omit<StandardLessonDoc, "approvalStatus" | "revision" | "createdBy" | "createdAt" | "updatedAt">;
+
 export type CourseCurriculumStatus = "draft" | "published" | "superseded" | "archived";
 
 export interface CourseCurriculumDoc {
