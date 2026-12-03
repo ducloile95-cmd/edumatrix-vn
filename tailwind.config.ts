@@ -128,7 +128,7 @@ export default {
       },
       fontSize: {
         // Toi thieu 11px: chu Viet nhieu dau, nho hon se dinh dau va kho doc voi nguoi lon tuoi.
-        "3xs": ["calc(11px + var(--web-font-size-adjustment, 0px))", { lineHeight: "1rem" }],
+        "3xs": ["max(11px, calc(11px + var(--web-font-size-adjustment, 0px)))", { lineHeight: "1rem" }],
         "2xs": ["calc(12px + var(--web-font-size-adjustment, 0px))", { lineHeight: "1rem" }],
         xs: ["calc(13px + var(--web-font-size-adjustment, 0px))", { lineHeight: "1.125rem" }],
         sm: ["calc(14px + var(--web-font-size-adjustment, 0px))", { lineHeight: "1.25rem" }],
