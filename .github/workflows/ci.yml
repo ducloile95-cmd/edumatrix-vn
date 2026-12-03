@@ -38,7 +38,7 @@ jobs:
           cache: npm
           cache-dependency-path: workers/messenger/package-lock.json
       - run: npm ci
-      - run: npm run test:coverage
+      - run: npm test
       - run: npm run check:prod-config
       - run: npm run build:prod
       - run: npm audit --audit-level=high

@@ -8,6 +8,8 @@ export default defineConfig({
     },
   },
   test: {
+    // CI khong co .env.local; getAuth() can apiKey khac rong, gia tri gia du cho unit test.
+    env: { VITE_FIREBASE_API_KEY: "test-api-key", VITE_FIREBASE_PROJECT_ID: "demo-edumatrix" },
     include: ["src/**/*.test.{ts,tsx}", "firebase/tests/**/*.test.ts"],
     exclude: ["node_modules/**", "dist/**", "Agents Instuctions/**"],
     coverage: {
