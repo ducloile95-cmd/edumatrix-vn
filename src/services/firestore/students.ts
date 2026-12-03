@@ -344,17 +344,22 @@ export async function setStudentStatus(studentDocId: string, status: StudentStat
 export async function deleteStudent(studentDocId: string): Promise<void> {
   // shortcut: kiem tra phu thuoc chay ngoai transaction (dem khong lam trong transaction duoc), con mot khe nho neu ban ghi lien quan duoc tao giua chung; chi Admin xoa. Nang len neu xuat hien tham chieu treo.
   const cleanupRefs = await assertDeletionAllowed("student", studentDocId);
+  // Loi moi chi ghi users.studentIds (khong ghi parentUids), nen phai tim ca tu phia tai khoan va loi moi.
+  const [linkedUsers, linkedInvites] = await Promise.all([COLLECTIONS.USERS, COLLECTIONS.INVITES].map((name) =>
+    getDocsFromServer(query(collection(db, name), where("studentIds", "array-contains", studentDocId)))));
   await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, COLLECTIONS.STUDENTS, studentDocId);
     const studentSnap = await transaction.get(studentRef);
     if (!studentSnap.exists()) throw new Error("STUDENT_NOT_FOUND");
     // Lien ket phu huynh chi la tham chieu hai chieu: tu go khi xoa thay vi chan.
-    const parentSnaps = await Promise.all((studentSnap.data() as StudentDoc).parentUids
+    const parentUids = new Set([...(studentSnap.data() as StudentDoc).parentUids, ...linkedUsers.docs.map((item) => item.id)]);
+    const parentSnaps = await Promise.all([...parentUids]
       .map((uid) => transaction.get(doc(db, COLLECTIONS.USERS, uid))));
     await assertStillDisposable(transaction, cleanupRefs);
     parentSnaps.forEach((parentSnap) => {
       if (parentSnap.exists()) transaction.update(parentSnap.ref, { studentIds: arrayRemove(studentDocId), updatedAt: serverTimestamp() });
     });
+    linkedInvites.docs.forEach((invite) => transaction.update(invite.ref, { studentIds: arrayRemove(studentDocId) }));
     cleanupRefs.forEach((ref) => transaction.delete(ref));
     transaction.delete(studentRef);
   });
