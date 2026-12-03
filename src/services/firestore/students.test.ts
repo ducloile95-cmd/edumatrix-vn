@@ -205,6 +205,7 @@ describe("listStudents pagination", () => {
 describe("deleteStudent", () => {
   beforeEach(() => {
     mocks.assertDeletionAllowed.mockReset().mockResolvedValue([]);
+    mocks.getDocs.mockReset().mockResolvedValue({ docs: [] });
     mocks.transactionDelete.mockReset(); mocks.transactionGet.mockReset(); mocks.transactionUpdate.mockReset();
     mocks.runTransaction.mockReset().mockImplementation(async (_db, callback) => callback({
       delete: mocks.transactionDelete, get: mocks.transactionGet, update: mocks.transactionUpdate,
@@ -239,6 +240,23 @@ describe("deleteStudent", () => {
       expect.objectContaining({ updatedAt: expect.anything() }),
     );
     expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }));
+  });
+
+  test("unlinks accounts and invites that the student record does not list", async () => {
+    mocks.getDocs
+      .mockResolvedValueOnce({ docs: [{ id: "invited-1" }] })
+      .mockResolvedValueOnce({ docs: [{ id: "new@example.com", ref: "invites/new@example.com" }] });
+    mocks.transactionGet
+      .mockResolvedValueOnce(snapshot("HS001", { parentUids: [], currentClassIds: [] }))
+      .mockResolvedValueOnce(snapshot("invited-1", { studentIds: ["HS001"] }));
+
+    await deleteStudent("HS001");
+
+    expect(mocks.transactionUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "invited-1" }),
+      expect.objectContaining({ studentIds: { remove: "HS001" } }),
+    );
+    expect(mocks.transactionUpdate).toHaveBeenCalledWith("invites/new@example.com", { studentIds: { remove: "HS001" } });
   });
 
   test("does not start a transaction when dependencies exist", async () => {

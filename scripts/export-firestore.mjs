@@ -137,6 +137,21 @@ async function main() {
     console.log(`  ${collection.padEnd(28)} ${documents.length}`);
   }
 
+  // Tin nhan nam trong chat_threads/{id}/messages: liet ke collection goc khong thay.
+  if (!options.only || options.only.includes("chat_threads")) {
+    const rows = await client.request({
+      url: `${base}:runQuery`, method: "POST",
+      data: { structuredQuery: { from: [{ collectionId: "messages", allDescendants: true }] } },
+    });
+    const messages = (rows.data ?? []).filter((row) => row.document).map(({ document }) => ({
+      id: documentIdFromName(document.name), path: document.name.split("/documents/")[1],
+      fields: document.fields ?? {}, createTime: document.createTime, updateTime: document.updateTime,
+    }));
+    fs.writeFileSync(path.join(outDir, "messages.json"), `${JSON.stringify(messages, null, 2)}\n`, "utf8");
+    counts.messages = messages.length;
+    console.log(`  ${"messages".padEnd(28)} ${messages.length}`);
+  }
+
   const totalDocuments = Object.values(counts).reduce((sum, value) => sum + value, 0);
   fs.writeFileSync(path.join(outDir, "_manifest.json"), `${JSON.stringify({
     projectId,

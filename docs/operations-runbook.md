@@ -36,7 +36,7 @@ npm run backup:export -- --only users,students # xuất một phần, tiết ki�
 npm run backup:export -- --out D:\backup\edumatrix
 ```
 
-Mặc định ghi vào `backups/firestore-<thời-điểm>Z/`, mỗi collection một file JSON, kèm `_manifest.json` ghi sẵn project ID, thời điểm, người chạy và số document từng collection.
+Mặc định ghi vào `backups/firestore-<thời-điểm>Z/`, mỗi collection một file JSON, kèm `_manifest.json` ghi sẵn project ID, thời điểm, người chạy và số document từng collection. Tin nhắn chat nằm trong `messages.json`; khi khôi phục, dùng trường `path` của từng tin làm đường dẫn.
 
 Lưu ý khi chạy:
 
