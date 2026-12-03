@@ -10,6 +10,17 @@ describe("payment helpers", () => {
   test("distinguishes two invoices for the same student and month", () =>
     expect(createInvoiceCode("hs001", "invoice-aaa", new Date("2026-07-01"))).not.toBe(createInvoiceCode("hs001", "invoice-bbb", new Date("2026-07-01"))));
   test("creates transfer content", () => expect(createPaymentContent("HP-HS001-202607")).toBe("HP HS001 202607"));
+  test("adds student and class names without diacritics", () =>
+    expect(createPaymentContent("HP-HS001-202607-3XYZ", "Nguyễn Đức Anh", "Toán 9A1")).toBe("HP HS001 202607 3XYZ NGUYEN DUC ANH TOAN 9A1"));
+  test("drops leading name words first when over 50 characters", () =>
+    expect(createPaymentContent("HP-HS001-202607-3XYZ", "Nguyễn Hoàng Phương Thảo", "Toán (nâng cao) 9A1")).toBe("HP HS001 202607 3XYZ PHUONG THAO TOAN NANG CAO 9A1"));
+  test("cuts a long class name but never the invoice code", () => {
+    const content = createPaymentContent("HP-HS001-202607-3XYZ", "Anh", "Lớp luyện thi học sinh giỏi quốc gia");
+    expect(content.length).toBeLessThanOrEqual(50);
+    expect(content.startsWith("HP HS001 202607 3XYZ ANH LOP LUYEN THI")).toBe(true);
+    const longCode = "HP-" + "A".repeat(60);
+    expect(createPaymentContent(longCode, "Anh", "9A1")).toBe("HP " + "A".repeat(60));
+  });
   test("builds an encoded VietQR Quick Link", () => {
     const url = new URL(buildVietQrImageUrl({
       bankBin: "970436",

@@ -171,6 +171,8 @@ describe("InvoicesPage", () => {
       expect(serviceMocks.createInvoices).toHaveBeenCalledWith([
         expect.objectContaining({
           studentId: "student-1",
+          studentName: "Nguyễn An",
+          className: "Lớp A1",
           courseId: "course-1",
           amount: 200_000,
           quantity: 2,

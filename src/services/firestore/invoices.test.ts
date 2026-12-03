@@ -131,6 +131,14 @@ describe("createInvoices", () => {
     expect(firestore.batchSet.mock.calls[0][1]).not.toHaveProperty("billedSessionsBefore");
   });
 
+  test("puts names into the transfer content only, never as extra fields", async () => {
+    await createInvoices([{ ...baseInput, studentId: "hs1", studentName: "Trần Văn Bình", className: "Lý 8" }]);
+    const data = firestore.batchSet.mock.calls[0][1];
+    expect(data.paymentContent).toMatch(/^HP HS1 .* TRAN VAN BINH LY 8$/);
+    expect(data).not.toHaveProperty("studentName");
+    expect(data).not.toHaveProperty("className");
+  });
+
   test("rejects a batch larger than the Firestore limit", async () => {
     await expect(createInvoices(Array.from({ length: 251 }, (_, index) => ({
       ...baseInput,

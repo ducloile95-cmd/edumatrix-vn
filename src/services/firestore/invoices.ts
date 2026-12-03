@@ -31,6 +31,9 @@ import type { InvoiceDoc, InvoiceSourceType, PaymentDoc, PaymentStatus } from "@
 
 export interface CreateInvoiceInput {
   studentId: string;
+  /** Chi de ghep noi dung chuyen khoan, khong luu thanh field rieng (rules hasOnly). */
+  studentName?: string;
+  className?: string;
   courseId: string | null;
   title: string;
   amount: number;
@@ -72,7 +75,7 @@ export async function createInvoices(inputs: CreateInvoiceInput[]): Promise<void
     const group = inputs.slice(offset, offset + INVOICES_PER_BATCH);
     const batch = writeBatch(db);
     group.forEach((input) => {
-      const { actorUid, billedSessionsBefore, priorClassInvoiceCount, ...invoiceData } = input;
+      const { actorUid, studentName, className, billedSessionsBefore, priorClassInvoiceCount, ...invoiceData } = input;
       // Hoa don lop: cung lop/hoc sinh/so buoi da tinh -> cung ID; rules khong cho ghi de (createdAt bat bien).
       const invoiceRef = input.sourceType === "class" && input.classId && billedSessionsBefore !== undefined
         ? doc(db, COLLECTIONS.INVOICES, stableDocumentId(["class", input.classId, input.studentId, String(billedSessionsBefore), String(input.quantity), String(priorClassInvoiceCount ?? 0)]))
@@ -82,7 +85,7 @@ export async function createInvoices(inputs: CreateInvoiceInput[]): Promise<void
       batch.set(invoiceRef, {
         ...invoiceData,
         invoiceCode,
-        paymentContent: createPaymentContent(invoiceCode),
+        paymentContent: createPaymentContent(invoiceCode, studentName, className),
         dueAt: Timestamp.fromDate(input.dueAt),
         status: "unpaid",
         createdBy: actorUid,

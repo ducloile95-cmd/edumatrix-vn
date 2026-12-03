@@ -87,8 +87,10 @@ export default function InvoicesPage() {
   const verifiedPaymentByInvoice = useMemo(() => new Map((payments.data ?? []).filter((payment) => payment.status === "verified").map((payment) => [payment.invoiceId, payment])), [payments.data]);
 
   const create = useMutation({
-    mutationFn: (values: InvoiceCreationValues) => createInvoices(values.studentIds.map((studentId) => ({
+    mutationFn: (values: InvoiceCreationValues) => createInvoices(values.studentIds.map((studentId) => ({ studentId, classId: values.sourceType === "billing_item" ? values.studentClassIds[studentId] ?? null : values.classId })).map(({ studentId, classId }) => ({
       studentId,
+      studentName: studentNameById.get(studentId),
+      className: classes.data?.find((item) => item.id === classId)?.name,
       courseId: values.courseId,
       title: values.title,
       amount: values.studentCharges[studentId].amount,
@@ -99,7 +101,7 @@ export default function InvoicesPage() {
       actorUid: firebaseUser?.uid ?? "unknown",
       sourceType: values.sourceType,
       sourceId: values.sourceId,
-      classId: values.sourceType === "billing_item" ? values.studentClassIds[studentId] ?? null : values.classId,
+      classId,
       subjectId: values.subjectId,
       billingItemId: values.billingItemId,
       itemNameSnapshot: values.itemNameSnapshot,

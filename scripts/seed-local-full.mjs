@@ -63,6 +63,8 @@ const STUDENTS = [
   { id: "HS010", fullName: "Vũ Hải Yến", dob: "2016-01-27", classId: "class-anh-b", viewerKey: "viewerE" },
 ];
 
+// Khop dinh dang createPaymentContent (src/utils/payment.ts); ten mau deu ngan hon gioi han 50 ky tu.
+const toTransferText = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[đĐ]/g, "D").toUpperCase();
 const classById = (id) => CLASSES.find((c) => c.id === id);
 const studentsOfClass = (classId) => STUDENTS.filter((s) => s.classId === classId);
 
@@ -264,7 +266,7 @@ await env.withSecurityRulesDisabled(async (context) => {
   const INVOICES = STUDENTS.map((s, i) => {
     const cls = classById(s.classId);
     const course = COURSES[cls.courseId];
-    return { studentId: s.id, classId: cls.id, courseId: cls.courseId, amount: course.tuitionFee, status: INVOICE_CYCLE[i % INVOICE_CYCLE.length], teacherKey: cls.teacherKey, viewerKey: s.viewerKey };
+    return { studentId: s.id, classId: cls.id, courseId: cls.courseId, amount: course.tuitionFee, status: INVOICE_CYCLE[i % INVOICE_CYCLE.length], teacherKey: cls.teacherKey, viewerKey: s.viewerKey, studentName: s.fullName };
   });
   for (const inv of INVOICES) {
     const invoiceId = `invoice-${inv.studentId}-${BILL_KEY}`;
@@ -283,7 +285,7 @@ await env.withSecurityRulesDisabled(async (context) => {
       title: `Học phí tháng ${BILL_LABEL}`,
       amount: inv.amount,
       dueAt: day(inv.status === "overdue" ? -3 : 10),
-      paymentContent: `HP ${inv.studentId} ${BILL_KEY}`,
+      paymentContent: `HP ${inv.studentId} ${BILL_KEY} ${toTransferText(inv.studentName)} ${toTransferText(classById(inv.classId).name)}`,
       bankBin: "970436",
       accountNumber: "123456789",
       accountName: "TRUNG TAM EDUMATRIX",
