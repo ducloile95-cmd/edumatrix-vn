@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   documentId,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -223,7 +223,7 @@ export async function listAttendanceSummariesBySessionIds(
   const currentUser = await getCurrentUserDoc();
   if (isTeacherUser(currentUser)) {
     const classes = await listClasses();
-    const snapshots = await Promise.all(classes.flatMap((klass) => chunk30(uniqueIds).map((ids) => getDocs(
+    const snapshots = await Promise.all(classes.flatMap((klass) => chunk30(uniqueIds).map((ids) => getDocsFromServer(
       query(collection(db, COLLECTIONS.ATTENDANCE_SUMMARIES), where("classId", "==", klass.id), where("sessionId", "in", ids), limit(300)),
     ))));
     return snapshots.flatMap((snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as AttendanceSummaryDoc) })));
@@ -233,7 +233,7 @@ export async function listAttendanceSummariesBySessionIds(
   for (let offset = 0; offset < uniqueIds.length; offset += 30) {
     const chunk = uniqueIds.slice(offset, offset + 30);
     if (chunk.length === 0) continue;
-    const snapshot = await getDocs(
+    const snapshot = await getDocsFromServer(
       query(collection(db, COLLECTIONS.ATTENDANCE_SUMMARIES), where(documentId(), "in", chunk)),
     );
     groups.push(snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as AttendanceSummaryDoc) })));

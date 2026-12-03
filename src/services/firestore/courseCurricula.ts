@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   orderBy,
   query,
   runTransaction,
@@ -107,7 +107,7 @@ export async function createCourseCurriculumDraft(courseId: string, title: strin
 }
 
 export async function listCourseCurriculumItems(courseId: string, version: number): Promise<(CourseCurriculumItemDoc & { id: string })[]> {
-  const snapshot = await getDocs(query(
+  const snapshot = await getDocsFromServer(query(
     collection(db, COLLECTIONS.COURSE_CURRICULUM_ITEMS),
     where("courseId", "==", courseId),
     where("curriculumVersion", "==", version),

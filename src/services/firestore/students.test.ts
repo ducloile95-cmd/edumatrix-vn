@@ -12,13 +12,13 @@ vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
   doc: vi.fn((_db, name: string, id: string) => ({ id, path: `${name}/${id}` })),
   documentId: vi.fn(() => "__name__"),
-  getDoc: vi.fn(), getDocs: mocks.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
+  getDoc: vi.fn(), getDocsFromServer: mocks.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
   runTransaction: mocks.runTransaction, serverTimestamp: vi.fn(() => "server-time"), startAfter: vi.fn(),
   updateDoc: vi.fn(), where: vi.fn(), writeBatch: vi.fn(),
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));
 vi.mock("@/services/firestore/authz", () => ({ getCurrentUserDoc: mocks.getCurrentUserDoc }));
-vi.mock("@/services/firestore/deletionDependencies", () => ({ assertDeletionAllowed: mocks.assertDeletionAllowed }));
+vi.mock("@/services/firestore/deletionDependencies", () => ({ assertDeletionAllowed: mocks.assertDeletionAllowed, assertStillDisposable: vi.fn() }));
 
 import { createStudentWithRelations, deleteStudent, listStudents, listStudentsByIds, setStudentStatus, updateStudentWithRelations } from "./students";
 
@@ -204,7 +204,7 @@ describe("listStudents pagination", () => {
 
 describe("deleteStudent", () => {
   beforeEach(() => {
-    mocks.assertDeletionAllowed.mockReset().mockResolvedValue(undefined);
+    mocks.assertDeletionAllowed.mockReset().mockResolvedValue([]);
     mocks.transactionDelete.mockReset(); mocks.transactionGet.mockReset(); mocks.transactionUpdate.mockReset();
     mocks.runTransaction.mockReset().mockImplementation(async (_db, callback) => callback({
       delete: mocks.transactionDelete, get: mocks.transactionGet, update: mocks.transactionUpdate,
@@ -217,6 +217,27 @@ describe("deleteStudent", () => {
     await deleteStudent("HS001");
 
     expect(mocks.transactionUpdate).not.toHaveBeenCalled();
+    expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }));
+  });
+
+  test("deletes ended enrollments with the student", async () => {
+    mocks.assertDeletionAllowed.mockResolvedValue(["enrollments/e1"]);
+    mocks.transactionGet.mockResolvedValueOnce(snapshot("HS001", { parentUids: [], currentClassIds: [] }));
+    await deleteStudent("HS001");
+    expect(mocks.transactionDelete).toHaveBeenCalledWith("enrollments/e1");
+  });
+
+  test("unlinks parent accounts before deleting a student", async () => {
+    mocks.transactionGet
+      .mockResolvedValueOnce(snapshot("HS001", { parentUids: ["parent-1"], currentClassIds: [] }))
+      .mockResolvedValueOnce(snapshot("parent-1", { studentIds: ["HS001"] }));
+
+    await deleteStudent("HS001");
+
+    expect(mocks.transactionUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "parent-1" }),
+      expect.objectContaining({ updatedAt: expect.anything() }),
+    );
     expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }));
   });
 

@@ -3,7 +3,7 @@ import {
   collection,
   doc,
   documentId,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -25,7 +25,7 @@ import { stableDocumentId } from "@/utils/idempotency";
 import { createInvoiceCode, createPaymentContent } from "@/utils/payment";
 import { getCurrentUserDoc, isAdminUser, isTeacherUser } from "@/services/firestore/authz";
 import { listStudents } from "@/services/firestore/students";
-import { listQueryDocumentsPage } from "@/services/firestore/pagination";
+import { listAllQueryDocuments, listQueryDocumentsPage } from "@/services/firestore/pagination";
 import { queueUtilityDeliveryEvent } from "@/services/firestore/messengerDelivery";
 import type { InvoiceDoc, InvoiceSourceType, PaymentDoc, PaymentStatus } from "@/types/academic";
 
@@ -115,7 +115,7 @@ async function listAllDocuments(collectionName: string, baseConstraints: QueryCo
   const documents: QueryDocumentSnapshot<DocumentData, DocumentData>[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData, DocumentData> | null = null;
   do {
-    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocs(query(
+    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocsFromServer(query(
       collection(db, collectionName),
       ...baseConstraints,
       orderBy(documentId()),
@@ -138,6 +138,28 @@ export async function listInvoices(): Promise<(InvoiceDoc & { id: string })[]> {
   if (!isAdminUser(currentUser)) return [];
   const documents = await listAllDocuments(COLLECTIONS.INVOICES, [], 300);
   return documents.map((item) => ({ id: item.id, ...(item.data() as InvoiceDoc) }));
+}
+
+// Moi trang thai chua thu (khop buildFinanceMetrics: chi "paid" va "void" khong phai cong no).
+const OUTSTANDING_INVOICE_STATUSES = ["unpaid", "pending", "overdue", "rejected"] as const;
+
+/**
+ * Tab tai chinh dashboard tren goi Spark: admin chi doc hoa don chua thu (cong no, tuoi no)
+ * va hoa don co han trong ky (ty le thu trong ky), thay vi toan bo lich su.
+ */
+export async function listDashboardInvoices(from: Date, to: Date): Promise<(InvoiceDoc & { id: string })[]> {
+  const currentUser = await getCurrentUserDoc();
+  if (!isAdminUser(currentUser)) return listInvoices();
+  const [outstanding, inRange] = await Promise.all([
+    listAllQueryDocuments(COLLECTIONS.INVOICES, [where("status", "in", [...OUTSTANDING_INVOICE_STATUSES])], 300),
+    listAllQueryDocuments(COLLECTIONS.INVOICES, [
+      where("dueAt", ">=", Timestamp.fromDate(from)),
+      where("dueAt", "<=", Timestamp.fromDate(to)),
+      orderBy("dueAt"),
+    ], 300),
+  ]);
+  const byId = new Map([...outstanding, ...inRange].map((item) => [item.id, { id: item.id, ...(item.data() as InvoiceDoc) }]));
+  return [...byId.values()];
 }
 
 export async function listInvoicesByStudents(ids: string[], pageSize = 100): Promise<(InvoiceDoc & { id: string })[]> {

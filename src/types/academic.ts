@@ -81,6 +81,8 @@ export interface ClassDoc {
   curriculumVersion?: number | null;
   /** Lop cu/lop tao thu cong = undefined. */
   recurrence?: ClassRecurrence | null;
+  /** Lop da luu tru (an khoi danh sach, giu nguyen du lieu lien quan). null/undefined = chua luu tru. */
+  archivedAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

@@ -444,7 +444,7 @@ service cloud.firestore {
 
     function validClassData(data) {
       return data.keys().hasAll(['name', 'courseId', 'subjectIds', 'teacherIds', 'studentIds', 'scheduleText', 'location', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'courseId', 'subjectIds', 'teacherIds', 'studentIds', 'scheduleText', 'location', 'status', 'curriculumId', 'curriculumVersion', 'recurrence', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'courseId', 'subjectIds', 'teacherIds', 'studentIds', 'scheduleText', 'location', 'status', 'curriculumId', 'curriculumVersion', 'recurrence', 'archivedAt', 'createdAt', 'updatedAt']) &&
         data.name is string &&
         data.courseId is string &&
         isStringList(data.subjectIds) &&
@@ -460,6 +460,8 @@ service cloud.firestore {
         (!data.keys().hasAny(['curriculumId']) || data.curriculumId == null || data.curriculumId is string) &&
         (!data.keys().hasAny(['curriculumVersion']) || data.curriculumVersion == null || data.curriculumVersion is int) &&
         (!data.keys().hasAny(['recurrence']) || data.recurrence == null || validRecurrence(data.recurrence)) &&
+        // Lop dang hoat dong khong duoc o trang thai luu tru.
+        (data.get('archivedAt', null) == null || (data.archivedAt is timestamp && data.status != 'active')) &&
         hasTimestamps(data);
     }
 
@@ -1033,7 +1035,9 @@ service cloud.firestore {
         request.resource.data.status == resource.data.status
       ));
 
-      allow delete: if isAdmin() && request.auth.uid != uid && resource.data.role != 'admin';
+      // Tai khoan noi bo (Admin/Giao vien) phai duoc khoa (status disabled) truoc khi xoa cung.
+      allow delete: if isAdmin() && request.auth.uid != uid &&
+        (resource.data.role == 'viewer' || resource.data.status == 'disabled');
     }
 
     // ---------- invites/{normalizedEmail} ----------
@@ -1196,9 +1200,11 @@ service cloud.firestore {
         request.resource.data.totalSessions <= 200 &&
         validCourseData(courseId, request.resource.data);
       allow update: if (isAdmin() || isTeacherCurriculumPointerUpdate(courseId)) &&
-        validCourseData(courseId, request.resource.data) &&
+        // Chi tang classRevision (tao/sua/xoa lop): khong chan vi khoa hoc cu thieu truong bat buoc.
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['classRevision']) ||
+          (validCourseData(courseId, request.resource.data) &&
+            (request.resource.data.totalSessions <= 200 || request.resource.data.totalSessions == resource.data.totalSessions))) &&
         validCourseClassRevisionUpdate() &&
-        (request.resource.data.totalSessions <= 200 || request.resource.data.totalSessions == resource.data.totalSessions) &&
         keepsImmutable(['createdAt']);
       allow delete: if isAdmin();
     }
@@ -1294,6 +1300,7 @@ service cloud.firestore {
           request.resource.data.recurrence.sessionCount == get(/databases/$(database)/documents/courses/$(request.resource.data.courseId)).data.totalSessions);
       allow update: if keepsImmutable(['createdAt', 'courseId', 'curriculumId', 'curriculumVersion']) &&
         validClassData(request.resource.data) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['archivedAt']) || isAdmin()) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'subjectIds', 'teacherIds', 'recurrence']) ||
           advancesCourseClassRevision(resource.data.courseId)) &&
         (
@@ -1391,7 +1398,11 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'scheduleVersion', 'updatedAt'])
           )
         );
-      allow delete: if false;
+      // Chi don buoi chua dien ra khi lop bi xoa cung trong cung lan ghi.
+      allow delete: if isAdmin() &&
+        !existsAfter(/databases/$(database)/documents/classes/$(resource.data.classId)) &&
+        (resource.data.status == 'cancelled' ||
+          (resource.data.status != 'completed' && resource.data.startAt > request.time));
     }
 
     match /session_interactions/{sessionId} {

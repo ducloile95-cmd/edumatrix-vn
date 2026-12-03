@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { useToast } from "@/components/feedback/toastContext";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { parseStandardLessonRows, type SheetCell, type StandardLessonImportResult } from "@/features/lesson-plans/utils/standardLessonImport";
@@ -20,7 +21,7 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
   const [result, setResult] = useState<StandardLessonImportResult | null>(null);
   const [reading, setReading] = useState(false);
 
-  const { data: subjects = [] } = useQuery({ queryKey: ["subjects"], queryFn: listSubjects, enabled: open });
+  const { data: subjects = [], isError: subjectsError, refetch: refetchSubjects } = useQuery({ queryKey: ["subjects"], queryFn: listSubjects, enabled: open });
   const existing = useQuery({ queryKey: ["standard-lessons", "all-for-import"], queryFn: () => listAllStandardLessons(), enabled: open });
 
   function close() {
@@ -83,9 +84,10 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
             <FileUp size={16} /> {reading ? "Đang đọc file…" : "Chọn file .xlsx"}
             <input type="file" accept=".xlsx" className="sr-only" onChange={(event) => void handleFile(event)} disabled={!ready || reading} />
           </label>
-          {!ready && <span className="text-xs text-neutral-500">Đang tải danh mục môn và thư viện…</span>}
+          {!ready && !subjectsError && !existing.isError && <span className="text-xs text-neutral-500">Đang tải danh mục môn và thư viện…</span>}
         </div>
 
+        {(subjectsError || existing.isError) && <ErrorState message="Không tải được danh mục môn hoặc thư viện bài." onRetry={() => { if (subjectsError) void refetchSubjects(); if (existing.isError) void existing.refetch(); }} />}
         {fileError && <p className="rounded-card bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{fileError}</p>}
         {fileLevelError && <p className="rounded-card bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{fileLevelError.message}</p>}
 

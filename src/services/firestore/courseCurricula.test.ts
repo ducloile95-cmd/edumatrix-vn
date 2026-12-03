@@ -16,7 +16,7 @@ function snapshot(ref: Ref) {
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
   doc: vi.fn((_db, name: string, id: string) => ({ id, path: `${name}/${id}` })),
-  getDoc: vi.fn(), getDocs: harness.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
+  getDoc: vi.fn(), getDocsFromServer: harness.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
   runTransaction: harness.runTransaction, serverTimestamp: vi.fn(() => "server-time"), where: vi.fn(),
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));

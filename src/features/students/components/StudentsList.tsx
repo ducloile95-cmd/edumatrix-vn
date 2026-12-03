@@ -308,7 +308,7 @@ export function StudentsList() {
                 summary,
               }) => (
                   <li key={student.id} className="px-4 py-3 transition hover:bg-neutral-50">
-                    <div className="grid gap-3 xl:items-center" style={{ gridTemplateColumns: STUDENT_TABLE_COLUMNS }}>
+                    <div className="grid items-center gap-3" style={{ gridTemplateColumns: STUDENT_TABLE_COLUMNS }}>
                       <div>
                         <p className="text-2xs font-semibold text-neutral-900">{studentLabel(student)}</p>
                         <p className="mt-0.5 font-mono text-2xs text-neutral-500">{student.studentCode}</p>

@@ -1,5 +1,5 @@
 import {
-  addDoc, arrayRemove, collection, deleteDoc, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where, writeBatch, type Timestamp, type Unsubscribe,
+  addDoc, arrayRemove, collection, deleteDoc, doc, documentId, getDocsFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where, writeBatch, type Timestamp, type Unsubscribe,
 } from "firebase/firestore";
 import { COLLECTIONS } from "@/constants/collections";
 import { db } from "@/services/firebase/firestoreClient";
@@ -11,7 +11,7 @@ export async function listChatThreads(role: UserRole, uid: string): Promise<Arra
   const q = role === "admin"
     ? query(source, orderBy("lastMessageAt", "desc"), limit(50))
     : query(source, where("assignedTeacherIds", "array-contains", uid), orderBy("lastMessageAt", "desc"), limit(50));
-  const documents = await getDocs(q);
+  const documents = await getDocsFromServer(q);
   return documents.docs.map((item) => ({ id: item.id, ...(item.data() as ChatThreadDoc) }))
     .filter((item) => item.deletionState !== "deleting" && item.deletionState !== "deleted");
 }
@@ -35,7 +35,7 @@ export async function loadOlderMessages(threadId: string, before: Timestamp, pag
     startAfter(before),
     limit(Math.min(Math.max(pageSize, 1), 50)),
   );
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(q);
   return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as ChatMessageDoc) })).reverse();
 }
 
@@ -47,7 +47,7 @@ export function subscribeChatMessages(threadId: string, listener: (items: Array<
 }
 
 export async function listChatTags(): Promise<Array<ChatTagDoc & { id: string }>> {
-  const snapshot = await getDocs(query(collection(db, COLLECTIONS.CHAT_TAGS), orderBy("createdAt", "asc")));
+  const snapshot = await getDocsFromServer(query(collection(db, COLLECTIONS.CHAT_TAGS), orderBy("createdAt", "asc")));
   return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as ChatTagDoc) }));
 }
 
@@ -59,7 +59,7 @@ export async function createChatTag(label: string, color: ChatTagColor, actorUid
 
 export async function deleteChatTag(tagId: string) {
   while (true) {
-    const threads = await getDocs(query(
+    const threads = await getDocsFromServer(query(
       collection(db, COLLECTIONS.CHAT_THREADS),
       where("tagIds", "array-contains", tagId),
       limit(499),
@@ -79,7 +79,7 @@ export async function setChatThreadTags(threadId: string, tagIds: string[]) {
   const uniqueTagIds = [...new Set(tagIds)].filter(Boolean);
   if (uniqueTagIds.length > 10) throw new Error("CHAT_TAG_LIMIT");
   if (uniqueTagIds.length > 0) {
-    const tags = await getDocs(query(
+    const tags = await getDocsFromServer(query(
       collection(db, COLLECTIONS.CHAT_TAGS),
       where(documentId(), "in", uniqueTagIds),
     ));

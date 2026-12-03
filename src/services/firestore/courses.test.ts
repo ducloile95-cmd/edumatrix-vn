@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ assertDeletionAllowed: vi.fn(), getDoc: vi.fn(
 vi.mock("firebase/firestore", () => ({
   Timestamp: { fromDate: vi.fn((date: Date) => ({ toMillis: () => date.getTime() })) },
   addDoc: vi.fn(), collection: vi.fn((_db, name: string) => name),
-  doc: vi.fn((_db, name?: string, id?: string) => id ? `${name}/${id}` : `${_db}/new`), getDoc: mocks.getDoc, getDocs: mocks.getDocs,
+  doc: vi.fn((_db, name?: string, id?: string) => id ? `${name}/${id}` : `${_db}/new`), getDoc: mocks.getDoc, getDocsFromServer: mocks.getDocs,
   limit: vi.fn(), orderBy: vi.fn(), query: vi.fn((...parts) => parts),
   runTransaction: mocks.runTransaction, serverTimestamp: vi.fn(() => "server-time"), where: vi.fn(),
 }));

@@ -287,16 +287,22 @@ describe("phan quyen Admin/Teacher", () => {
   });
 
   test("Chi Admin duoc xoa cung tai khoan nguoi khac", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users", VIEWER_UID), { role: "viewer", status: "active", studentIds: [] });
+    });
     await assertFails(deleteDoc(doc(asTeacher(), "users", VIEWER_UID)));
-    await assertSucceeds(deleteDoc(doc(asAdmin(), "users", TEACHER_UID)));
+    await assertSucceeds(deleteDoc(doc(asAdmin(), "users", VIEWER_UID)));
   });
 
-  test("Khong ai duoc xoa tai khoan Admin qua client", async () => {
+  test("Tai khoan noi bo chi xoa duoc khi da khoa", async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "users", "admin_2"), { role: "admin", status: "active", studentIds: [] });
+      await setDoc(doc(ctx.firestore(), "users", "admin_3"), { role: "admin", status: "disabled", studentIds: [] });
     });
+    await assertFails(deleteDoc(doc(asAdmin(), "users", TEACHER_UID)));
     await assertFails(deleteDoc(doc(asAdmin(), "users", "admin_2")));
-    await assertFails(deleteDoc(doc(asTeacher(), "users", ADMIN_UID)));
+    await assertFails(deleteDoc(doc(asTeacher(), "users", "admin_3")));
+    await assertSucceeds(deleteDoc(doc(asAdmin(), "users", "admin_3")));
   });
 
   test("Staff khong duoc tu xoa tai khoan dang dang nhap", async () => {

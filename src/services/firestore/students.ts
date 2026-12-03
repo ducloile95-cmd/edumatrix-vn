@@ -5,7 +5,7 @@ import {
   doc,
   documentId,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -29,7 +29,7 @@ import type { UserDoc } from "@/types/user";
 import type { ParentProfileInput } from "@/services/firestore/users";
 import { decodeStudentDoc } from "@/services/firestore/decoders";
 import { queueUtilityDeliveryEvent } from "@/services/firestore/messengerDelivery";
-import { assertDeletionAllowed } from "@/services/firestore/deletionDependencies";
+import { assertDeletionAllowed, assertStillDisposable } from "@/services/firestore/deletionDependencies";
 
 export interface CreateStudentInput {
   studentCode: string;
@@ -71,7 +71,7 @@ export async function createStudentWithRelations(input: CreateStudentWithRelatio
   if (!actor) throw new Error("AUTH_REQUIRED");
   const email = input.parentEmail ? normalizeEmail(input.parentEmail) : "";
   const parentQuery = email
-    ? await getDocs(query(collection(db, COLLECTIONS.USERS), where("email", "==", email), limit(1)))
+    ? await getDocsFromServer(query(collection(db, COLLECTIONS.USERS), where("email", "==", email), limit(1)))
     : null;
   if (email && parentQuery?.empty) throw new Error("PARENT_NOT_FOUND");
   const parentRef = parentQuery?.docs[0]?.ref ?? null;
@@ -164,7 +164,7 @@ export async function updateStudentWithRelations(
 ): Promise<void> {
   const parentEmail = input.parentEmail ? normalizeEmail(input.parentEmail) : "";
   const parentQuery = parentEmail
-    ? await getDocs(query(collection(db, COLLECTIONS.USERS), where("email", "==", parentEmail), limit(1)))
+    ? await getDocsFromServer(query(collection(db, COLLECTIONS.USERS), where("email", "==", parentEmail), limit(1)))
     : null;
   if (parentEmail && parentQuery?.empty) throw new Error("PARENT_NOT_FOUND");
   const nextParentRef = parentQuery?.docs[0]?.ref ?? null;
@@ -343,11 +343,19 @@ export async function setStudentStatus(studentDocId: string, status: StudentStat
 
 export async function deleteStudent(studentDocId: string): Promise<void> {
   // shortcut: kiem tra phu thuoc chay ngoai transaction (dem khong lam trong transaction duoc), con mot khe nho neu ban ghi lien quan duoc tao giua chung; chi Admin xoa. Nang len neu xuat hien tham chieu treo.
-  await assertDeletionAllowed("student", studentDocId);
+  const cleanupRefs = await assertDeletionAllowed("student", studentDocId);
   await runTransaction(db, async (transaction) => {
     const studentRef = doc(db, COLLECTIONS.STUDENTS, studentDocId);
     const studentSnap = await transaction.get(studentRef);
     if (!studentSnap.exists()) throw new Error("STUDENT_NOT_FOUND");
+    // Lien ket phu huynh chi la tham chieu hai chieu: tu go khi xoa thay vi chan.
+    const parentSnaps = await Promise.all((studentSnap.data() as StudentDoc).parentUids
+      .map((uid) => transaction.get(doc(db, COLLECTIONS.USERS, uid))));
+    await assertStillDisposable(transaction, cleanupRefs);
+    parentSnaps.forEach((parentSnap) => {
+      if (parentSnap.exists()) transaction.update(parentSnap.ref, { studentIds: arrayRemove(studentDocId), updatedAt: serverTimestamp() });
+    });
+    cleanupRefs.forEach((ref) => transaction.delete(ref));
     transaction.delete(studentRef);
   });
 }
@@ -356,7 +364,7 @@ async function listStudentPages(baseConstraints: QueryConstraint[]): Promise<(St
   const documents: QueryDocumentSnapshot<DocumentData, DocumentData>[] = [];
   let cursor: QueryDocumentSnapshot<DocumentData, DocumentData> | null = null;
   do {
-    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocs(query(
+    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocsFromServer(query(
       collection(db, COLLECTIONS.STUDENTS),
       ...baseConstraints,
       ...(cursor ? [startAfter(cursor)] : []),
@@ -387,7 +395,7 @@ export async function listStudentsByIds(studentIds: string[]): Promise<(StudentD
   const students: (StudentDoc & { id: string })[] = [];
   for (let offset = 0; offset < uniqueIds.length; offset += 30) {
     const ids = uniqueIds.slice(offset, offset + 30);
-    const snapshot = await getDocs(query(collection(db, COLLECTIONS.STUDENTS), where(documentId(), "in", ids)));
+    const snapshot = await getDocsFromServer(query(collection(db, COLLECTIONS.STUDENTS), where(documentId(), "in", ids)));
     students.push(...snapshot.docs.map((item) => ({
       id: item.id,
       ...decodeStudentDoc(item.data(), `${COLLECTIONS.STUDENTS}/${item.id}`),
@@ -432,7 +440,7 @@ export async function linkParentToStudent(
   try {
     const email = normalizeEmail(parentEmail);
     const q = query(collection(db, COLLECTIONS.USERS), where("email", "==", email), limit(1));
-    const snap = await getDocs(q);
+    const snap = await getDocsFromServer(q);
     if (snap.empty) {
       return { linked: false, reason: "not_found" };
     }

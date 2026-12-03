@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -56,7 +56,7 @@ async function readStableCourseClasses(
     const classesQuery = activeOnly
       ? query(collection(db, COLLECTIONS.CLASSES), where("courseId", "==", courseId), where("status", "==", "active"), limit(1))
       : query(collection(db, COLLECTIONS.CLASSES), where("courseId", "==", courseId));
-    const classesSnapshot = await getDocs(classesQuery);
+    const classesSnapshot = await getDocsFromServer(classesQuery);
     const after = await getDoc(courseRef);
     if (!after.exists()) throw new Error("COURSE_NOT_FOUND");
     const afterRevision = courseClassRevision(after.data() as CourseDoc);
@@ -108,7 +108,7 @@ async function validateCourseReferences(
   if (teacherSnaps.some((snap) => {
     if (!snap.exists()) return !retained?.teacherIds?.includes(snap.id);
     const teacher = snap.data() as UserDoc;
-    return (teacher.role !== "teacher" || teacher.status !== "active") && !retained?.teacherIds?.includes(snap.id);
+    return ((teacher.role !== "teacher" && teacher.role !== "admin") || teacher.status !== "active") && !retained?.teacherIds?.includes(snap.id);
   })) {
     throw new Error("COURSE_TEACHER_INVALID");
   }

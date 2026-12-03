@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { DataListPanel } from "@/components/ui/dataListLayout";
 import { FilterSelect, FilterToolbar } from "@/components/ui/FilterToolbar";
 import { Modal } from "@/components/ui/Modal";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { useToast } from "@/components/feedback/toastContext";
 import { listCourses } from "@/services/firestore/courses";
 import {
@@ -165,14 +166,14 @@ export function CourseCurriculumWorkspace() {
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
 
   // Queries
-  const { data: courses = [] } = useQuery({
+  const { data: courses = [], isError: coursesError, refetch: refetchCourses } = useQuery({
     queryKey: ["courses"],
     queryFn: listCourses,
   });
 
   const selectedCourse = courses.find((c) => c.id === selectedCourseId);
 
-  const { data: curricula = [] } = useQuery({
+  const { data: curricula = [], isError: curriculaError, refetch: refetchCurricula } = useQuery({
     queryKey: ["curricula", selectedCourseId],
     queryFn: () => listCourseCurricula(selectedCourseId),
     enabled: !!selectedCourseId,
@@ -180,13 +181,13 @@ export function CourseCurriculumWorkspace() {
 
   const activeCurriculum = curricula.find((c) => c.version === selectedVersion) || curricula[0];
 
-  const { data: curriculumItems = [], refetch: refetchItems } = useQuery({
+  const { data: curriculumItems = [], isError: itemsError, refetch: refetchItems } = useQuery({
     queryKey: ["curriculum-items", selectedCourseId, activeCurriculum?.version],
     queryFn: () => listCourseCurriculumItems(selectedCourseId, activeCurriculum.version),
     enabled: !!selectedCourseId && !!activeCurriculum,
   });
 
-  const { data: standardLessons = [] } = useQuery({
+  const { data: standardLessons = [], isError: lessonsError, refetch: refetchLessons } = useQuery({
     queryKey: ["standard-lessons-all", "approved"],
     queryFn: () => listAllStandardLessons({ approvalStatus: "approved" }),
   });
@@ -260,6 +261,7 @@ export function CourseCurriculumWorkspace() {
 
   return (
     <div className="flex flex-col h-full bg-neutral-50/50 p-6 min-h-0">
+      {(coursesError || curriculaError || itemsError || lessonsError) && <ErrorState message="Không tải được dữ liệu. Danh sách bên dưới có thể bị thiếu." onRetry={() => { if (coursesError) void refetchCourses(); if (curriculaError) void refetchCurricula(); if (itemsError) void refetchItems(); if (lessonsError) void refetchLessons(); }} />}
       {/* Header filter toolbar */}
       <FilterToolbar label="Bộ lọc chương trình khóa học" className="[&>div]:xl:grid-cols-[minmax(260px,1fr)_240px_auto] mb-4">
         <FilterSelect

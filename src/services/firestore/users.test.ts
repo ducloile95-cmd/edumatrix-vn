@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("firebase/firestore", () => ({
-  collection: vi.fn(), documentId: mocks.documentId, getDoc: vi.fn(), getDocs: mocks.getDocs, limit: vi.fn(), onSnapshot: vi.fn(),
+  arrayRemove: vi.fn((value: string) => ({ arrayRemove: value })), collection: vi.fn(), documentId: mocks.documentId, getDoc: vi.fn(), getDocsFromServer: mocks.getDocs, limit: vi.fn(), onSnapshot: vi.fn(),
   orderBy: mocks.orderBy, query: vi.fn(), where: mocks.where, updateDoc: vi.fn(), writeBatch: vi.fn(),
   doc: vi.fn((_db, name: string, id: string) => ({ id, path: `${name}/${id}` })),
   runTransaction: mocks.runTransaction, serverTimestamp: vi.fn(() => "server-time"),
@@ -101,6 +101,20 @@ describe("deleteUserAccount", () => {
     );
   });
 
+  test("unlinks students from a parent account before deleting it", async () => {
+    mocks.transactionGet
+      .mockResolvedValueOnce(snapshot("parent-1", { email: "parent@example.com", role: "viewer", studentIds: ["student-1"] }))
+      .mockResolvedValueOnce(snapshot("student-1", { parentUids: ["parent-1"] }));
+
+    await deleteUserAccount({ uid: "admin-1" } as never, "parent-1");
+
+    expect(mocks.transactionUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "students/student-1" }),
+      expect.objectContaining({ parentUids: { arrayRemove: "parent-1" } }),
+    );
+    expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "users/parent-1" }));
+  });
+
   test("does not allow an admin to delete the signed-in account", async () => {
     await expect(deleteUserAccount({ uid: "admin-1" } as never, "admin-1"))
       .rejects.toThrow("USER_SELF_DELETE_NOT_ALLOWED");
@@ -139,7 +153,7 @@ describe("user list queries", () => {
 
     await listUsersByRole("teacher");
 
-    expect(mocks.where).toHaveBeenCalledWith("role", "==", "teacher");
+    expect(mocks.where).toHaveBeenCalledWith("role", "in", ["admin", "teacher"]);
     expect(mocks.where).toHaveBeenCalledWith("status", "==", "active");
     expect(mocks.documentId).not.toHaveBeenCalled();
   });

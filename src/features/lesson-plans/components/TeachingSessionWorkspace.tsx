@@ -5,6 +5,7 @@ import { Calendar, AlertTriangle, Clock, PenTool } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { DataListPanel } from "@/components/ui/dataListLayout";
 import { FilterSelect, FilterToolbar } from "@/components/ui/FilterToolbar";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { useToast } from "@/components/feedback/toastContext";
 import { listClasses } from "@/services/firestore/classes";
 import { listSessionsByClass } from "@/services/firestore/sessions";
@@ -32,20 +33,20 @@ export function TeachingSessionWorkspace({ onEditLessonPlan, onCreateLessonPlan 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
 
   // Queries
-  const { data: classes = [] } = useQuery({
+  const { data: classes = [], isError: classesError, refetch: refetchClasses } = useQuery({
     queryKey: ["classes"],
     queryFn: listClasses,
   });
 
   const classIds = useMemo(() => classes.filter((item) => item.status !== "cancelled").map((c) => c.id), [classes]);
 
-  const { data: lessonPlans = [] } = useQuery({
+  const { data: lessonPlans = [], isError: plansError, refetch: refetchPlans } = useQuery({
     queryKey: ["lesson-plans"],
     queryFn: listLessonPlans,
   });
 
   // Fetch sessions for all classes combined
-  const { data: allSessions = [], isLoading } = useQuery({
+  const { data: allSessions = [], isLoading, isError: sessionsError, refetch: refetchSessions } = useQuery({
     queryKey: ["sessions-workspace", classIds],
     queryFn: async () => {
       const today = new Date();
@@ -118,6 +119,7 @@ export function TeachingSessionWorkspace({ onEditLessonPlan, onCreateLessonPlan 
 
   return (
     <div className="flex flex-col h-full bg-neutral-50/50 p-6 min-h-0">
+      {(classesError || plansError || sessionsError) && <ErrorState message="Không tải được dữ liệu. Danh sách bên dưới có thể bị thiếu." onRetry={() => { if (classesError) void refetchClasses(); if (plansError) void refetchPlans(); if (sessionsError) void refetchSessions(); }} />}
       {isLoading ? (
         <div className="text-center py-12 text-neutral-500">Đang tải lịch dạy...</div>
       ) : (

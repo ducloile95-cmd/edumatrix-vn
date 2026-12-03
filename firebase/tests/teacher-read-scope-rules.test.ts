@@ -106,6 +106,10 @@ describe("teacher list queries match the client query shapes", () => {
     await assertSucceeds(getDocs(c1("assignments")));
     await assertSucceeds(getDocs(c1("submissions", ["studentId", "in", ["s1"]])));
     await assertSucceeds(getDocs(c1("scores")));
+    // Dashboard chi doc trong cua so thoi gian (staffDashboard.ts).
+    await assertSucceeds(getDocs(c1("assignments", ["dueAt", ">=", Timestamp.fromMillis(0)])));
+    await assertSucceeds(getDocs(c1("submissions", ["assignmentId", "in", ["a1"]])));
+    await assertSucceeds(getDocs(c1("scores", ["createdAt", ">=", Timestamp.fromMillis(0)])));
     await assertSucceeds(getDocs(c1("lesson_plans")));
     await assertSucceeds(getDocs(query(collection(asA(), "lesson_plans"), where("createdBy", "==", A))));
     await assertSucceeds(getDocs(c1("lesson_plan_public")));
@@ -122,6 +126,9 @@ describe("teacher list queries match the client query shapes", () => {
       await assertFails(getDocs(collection(asA(), name)));
       await assertSucceeds(getDocs(collection(asAdmin(), name)));
     }
+    await assertSucceeds(getDocs(query(collection(asAdmin(), "invoices"), where("status", "in", ["unpaid", "pending", "overdue", "rejected"]))));
+    await assertSucceeds(getDocs(query(collection(asAdmin(), "invoices"), where("dueAt", ">=", Timestamp.fromMillis(0)), where("dueAt", "<=", Timestamp.now()), orderBy("dueAt"))));
+    await assertFails(getDocs(query(collection(asA(), "submissions"), where("classId", "==", "c2"), where("assignmentId", "in", ["a2"]))));
     await assertFails(getDocs(query(collection(asA(), "attendance"), where("classId", "==", "c2"))));
     await assertFails(getDocs(query(collection(asA(), "invoices"), where("studentId", "==", "s2"))));
   });

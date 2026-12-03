@@ -1,8 +1,8 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUpRight, CalendarDays, Pencil, Trash2 } from "lucide-react";
-import { listClasses } from "@/services/firestore/classes";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Archive, ArchiveRestore, ArrowUpRight, CalendarDays, Pencil, Trash2 } from "lucide-react";
+import { listClasses, setClassArchived } from "@/services/firestore/classes";
 import { listCourses } from "@/services/firestore/courses";
 import { listSubjects } from "@/services/firestore/subjects";
 import { listUsersByRole } from "@/services/firestore/users";
@@ -37,19 +37,26 @@ const STATUS_LABEL: Record<ClassStatus, string> = {
   completed: "Đã kết thúc",
   cancelled: "Đã hủy",
 };
-const STATUS_FILTERS: { value: ClassStatus | "all"; label: string }[] = [
-  { value: "all", label: "Tất cả" },
+type StatusFilter = ClassStatus | "all" | "archived";
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "Tất cả (trừ lưu trữ)" },
   { value: "active", label: "Đang hoạt động" },
   { value: "completed", label: "Đã kết thúc" },
   { value: "cancelled", label: "Đã hủy" },
+  { value: "archived", label: "Đã lưu trữ" },
 ];
 
 const ROW_ICON_ACTION = "grid size-10 shrink-0 place-items-center rounded-input border border-neutral-200 bg-neutral-0 text-neutral-500 transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary-700";
 
 export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = false, primaryAction }: ClassesListProps) {
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ClassStatus | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const deferredSearch = useDeferredValue(search);
+  const queryClient = useQueryClient();
+  const archiveMutation = useMutation({
+    mutationFn: ({ klass, archived }: { klass: ClassDoc & { id: string }; archived: boolean }) => setClassArchived(klass, archived),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["classes"] }),
+  });
 
   const { data: classes, isLoading, isError, refetch } = useQuery({
     queryKey: ["classes"],
@@ -86,7 +93,9 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
       const courseName = courseById.get(c.courseId)?.name ?? "";
       const matchesKeyword =
         !keyword || c.name.toLowerCase().includes(keyword) || courseName.toLowerCase().includes(keyword);
-      const matchesStatus = statusFilter === "all" || c.status === statusFilter;
+      const matchesStatus = statusFilter === "archived"
+        ? !!c.archivedAt
+        : !c.archivedAt && (statusFilter === "all" || c.status === statusFilter);
       return matchesKeyword && matchesStatus;
     });
   }, [classes, courseById, deferredSearch, statusFilter]);
@@ -112,7 +121,7 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
           value={statusFilter}
           options={STATUS_FILTERS}
           onChange={(value) => {
-            setStatusFilter(value as ClassStatus | "all");
+            setStatusFilter(value as StatusFilter);
             setPage(1);
           }}
         />
@@ -140,6 +149,11 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
           <span className="hidden text-xs font-medium text-neutral-400 sm:block">Chọn tên lớp hoặc “Mở lớp” để xem chi tiết</span>
         </div>
 
+        {archiveMutation.isError && (
+          <p role="alert" className="mx-4 mt-3 rounded-input bg-danger-50 px-3 py-2 text-sm font-semibold text-danger-700 sm:mx-5">
+            Không lưu trữ/khôi phục được lớp. Kiểm tra quyền truy cập và thử lại.
+          </p>
+        )}
         {filtered.length === 0 ? (
           <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-10 sm:px-5">
             <EmptyState title="Không tìm thấy lớp học phù hợp" />
@@ -227,6 +241,7 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
                         </td>
                         <td className="px-4 py-3.5">
                           <StatusBadge tone={STATUS_TONE[klass.status]}>{STATUS_LABEL[klass.status]}</StatusBadge>
+                          {klass.archivedAt && <span className="mt-1 block"><StatusBadge tone="neutral">Đã lưu trữ</StatusBadge></span>}
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center justify-end gap-1.5">
@@ -238,7 +253,7 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
                             >
                               <CalendarDays size={16} aria-hidden="true" />
                             </Link>
-                            {canEdit && (
+                            {canEdit && !klass.archivedAt && (
                               <button
                                 type="button"
                                 onClick={() => onEdit(klass)}
@@ -247,6 +262,18 @@ export function ClassesList({ onDelete, onEdit, canDelete = false, canEdit = fal
                                 title="Chỉnh sửa lớp học"
                               >
                                 <Pencil size={16} aria-hidden="true" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                disabled={archiveMutation.isPending || (!klass.archivedAt && klass.status === "active")}
+                                onClick={() => archiveMutation.mutate({ klass, archived: !klass.archivedAt })}
+                                className={`${ROW_ICON_ACTION} disabled:cursor-not-allowed disabled:opacity-40`}
+                                aria-label={klass.archivedAt ? `Khôi phục lớp ${klass.name}` : `Lưu trữ lớp ${klass.name}`}
+                                title={klass.archivedAt ? "Khôi phục lớp" : klass.status === "active" ? "Kết thúc hoặc hủy lớp trước khi lưu trữ" : "Lưu trữ lớp"}
+                              >
+                                {klass.archivedAt ? <ArchiveRestore size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}
                               </button>
                             )}
                             {canDelete && (

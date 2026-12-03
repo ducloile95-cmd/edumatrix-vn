@@ -12,7 +12,7 @@ vi.mock("firebase/firestore", () => ({
   collection: vi.fn(),
   doc: vi.fn((_db, collectionName: string, id: string) => `${collectionName}/${id}`),
   documentId: vi.fn(),
-  getDocs,
+  getDocsFromServer: getDocs,
   limit: vi.fn(),
   orderBy: vi.fn(),
   query: vi.fn(),

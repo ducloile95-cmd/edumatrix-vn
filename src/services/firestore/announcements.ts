@@ -1,6 +1,6 @@
 import {
   collection,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -23,7 +23,7 @@ export async function listAnnouncementsByStudent(
   let cursor: QueryDocumentSnapshot | null = null;
   const batchSize = Math.max(pageSize, 1);
   while (result.length < pageSize) {
-    const snap: QuerySnapshot<DocumentData> = await getDocs(query(
+    const snap: QuerySnapshot<DocumentData> = await getDocsFromServer(query(
       collection(db, COLLECTIONS.ANNOUNCEMENTS),
       where("studentId", "==", studentId),
       orderBy("createdAt", "desc"),

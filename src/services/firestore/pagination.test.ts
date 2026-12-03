@@ -7,7 +7,7 @@ const { getDocs, startAfter } = vi.hoisted(() => ({
 
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
-  getDocs,
+  getDocsFromServer: getDocs,
   limit: vi.fn((value) => ({ limit: value })),
   query: vi.fn((...parts) => parts),
   startAfter,

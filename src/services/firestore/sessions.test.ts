@@ -18,7 +18,7 @@ vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
   doc: vi.fn((...args: unknown[]) => args.length === 1 ? "announcements/new" : `${args[1]}/${args[2]}`),
   getDoc,
-  getDocs,
+  getDocsFromServer: getDocs,
   limit: vi.fn(),
   orderBy: vi.fn(),
   query: vi.fn(),

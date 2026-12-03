@@ -32,7 +32,7 @@ describe("CoursesList hard delete", () => {
     serviceMocks.listSubjects.mockResolvedValue([{ id: "MATH", name: "Toán", code: "MATH", status: "active" }]);
     serviceMocks.deleteCourse.mockResolvedValue(undefined);
     serviceMocks.setCourseStatus.mockResolvedValue(undefined);
-    serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [] });
+    serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [], cleanup: [] });
   });
 
   afterEach(() => {

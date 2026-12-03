@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   increment,
   limit,
   orderBy,
@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   startAfter,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -21,7 +22,7 @@ import { generateRecurringSessions } from "@/utils/recurrence";
 import type { ClassDoc, ClassStatus, CourseCurriculumDoc, CourseCurriculumItemDoc, CourseDoc, SessionDoc, StudentDoc } from "@/types/academic";
 import type { DocumentData, QueryConstraint, QueryDocumentSnapshot, QuerySnapshot } from "firebase/firestore";
 import { decodeClassDoc } from "@/services/firestore/decoders";
-import { assertDeletionAllowed } from "@/services/firestore/deletionDependencies";
+import { assertDeletionAllowed, assertStillDisposable } from "@/services/firestore/deletionDependencies";
 
 export interface UpsertClassInput {
   name: string;
@@ -280,7 +281,7 @@ async function cancelFutureSessions(classId: string): Promise<void> {
       limit(498),
     ];
     if (cursor) constraints.splice(3, 0, startAfter(cursor));
-    const sessionsSnap = await getDocs(query(
+    const sessionsSnap = await getDocsFromServer(query(
       collection(db, COLLECTIONS.SESSIONS),
       ...constraints,
     ));
@@ -314,14 +315,25 @@ async function cancelClass(classId: string): Promise<void> {
 /** Xoa cung lop hoc chi khi khong con bat ky du lieu nghiep vu nao tham chieu. */
 export async function deleteClass(classId: string): Promise<void> {
   // shortcut: kiem tra phu thuoc chay ngoai transaction (dem khong lam trong transaction duoc), con mot khe nho neu ban ghi lien quan duoc tao giua chung; chi Admin xoa. Nang len neu xuat hien tham chieu treo.
-  await assertDeletionAllowed("class", classId);
+  const cleanupRefs = await assertDeletionAllowed("class", classId);
   const classRef = doc(db, COLLECTIONS.CLASSES, classId);
   await runTransaction(db, async (transaction) => {
     const currentClassSnap = await transaction.get(classRef);
     if (!currentClassSnap.exists()) throw new Error("class_not_found");
     const klass = currentClassSnap.data() as ClassDoc;
+    await assertStillDisposable(transaction, cleanupRefs);
     transaction.update(doc(db, COLLECTIONS.COURSES, klass.courseId), { classRevision: increment(1) });
+    cleanupRefs.forEach((ref) => transaction.delete(ref));
     transaction.delete(classRef);
+  });
+}
+
+/** Luu tru / khoi phuc lop. Chi lop da ket thuc hoac da huy moi duoc luu tru (rules cung chan). */
+export async function setClassArchived(klass: Pick<ClassDoc, "status"> & { id: string }, archived: boolean): Promise<void> {
+  if (archived && klass.status === "active") throw new Error("CLASS_ARCHIVE_REQUIRES_INACTIVE");
+  await updateDoc(doc(db, COLLECTIONS.CLASSES, klass.id), {
+    archivedAt: archived ? serverTimestamp() : null,
+    updatedAt: serverTimestamp(),
   });
 }
 
@@ -340,7 +352,7 @@ export async function listClasses(): Promise<(ClassDoc & { id: string })[]> {
       : [orderBy("name")];
     if (cursor) constraints.push(startAfter(cursor));
     constraints.push(limit(200));
-    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocs(query(
+    const snapshot: QuerySnapshot<DocumentData, DocumentData> = await getDocsFromServer(query(
       collection(db, COLLECTIONS.CLASSES),
       ...constraints,
     ));

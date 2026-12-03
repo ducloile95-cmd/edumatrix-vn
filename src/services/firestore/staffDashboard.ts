@@ -1,5 +1,5 @@
 import { eachDayOfInterval, format, isSameDay, subDays } from "date-fns";
-import { listAssignments, listAssignmentSummariesByIds, listSubmissionsByStudents } from "@/services/firestore/assignments";
+import { listAssignments, listAssignmentSummariesByIds, listSubmissionsByAssignments } from "@/services/firestore/assignments";
 import { listAttendanceBySessionIds, listAttendanceSummariesBySessionIds, listSessionsWithoutAttendance, listUpcomingRegisteredLeaves } from "@/services/firestore/attendance";
 import { listClasses } from "@/services/firestore/classes";
 import { listUpcomingSessionsWithoutLessonPlan } from "@/services/firestore/lessonPlans";
@@ -55,6 +55,10 @@ export function dashboardRange(days: 7 | 30 | 90, now = new Date()): DashboardRa
   return { days, from: subDays(now, days - 1), to: now };
 }
 
+// Goi Spark: dashboard khong doc toan bo lich su. Bai tap theo han nop 60 ngay, diem/xep hang theo 90 ngay.
+export const DASHBOARD_ASSIGNMENT_WINDOW_DAYS = 60;
+export const DASHBOARD_SCORE_WINDOW_DAYS = 90;
+
 function startOfDay(date: Date): Date { const value = new Date(date); value.setHours(0, 0, 0, 0); return value; }
 function endOfDay(date: Date): Date { const value = new Date(date); value.setHours(23, 59, 59, 999); return value; }
 
@@ -74,11 +78,17 @@ async function scopedContext(filters: DashboardFilters) {
   };
 }
 
+/** Bai nop cua cac bai tap trong pham vi, chi tinh hoc sinh dang hoc nhu truoc. */
+async function scopedSubmissions(assignments: Array<{ id: string; classId: string }>, students: Array<{ id: string }>) {
+  const studentIds = new Set(students.map((student) => student.id));
+  return (await listSubmissionsByAssignments(assignments)).filter((submission) => studentIds.has(submission.studentId));
+}
+
 async function getDashboardBase(filters: DashboardFilters, now = new Date()): Promise<DashboardBase> {
   const context = await scopedContext(filters);
   const todaySessions = (await listSessions(startOfDay(now), endOfDay(now))).filter((session) => context.classIds.has(session.classId) && session.status !== "cancelled");
   const [assignments, attendanceSummaries, attendanceGapsAll, lessonPlanGaps, leaves] = await Promise.all([
-    listAssignments(),
+    listAssignments(startOfDay(subDays(now, DASHBOARD_ASSIGNMENT_WINDOW_DAYS))),
     listAttendanceSummariesBySessionIds(todaySessions.map((session) => session.id)),
     listSessionsWithoutAttendance(14),
     listUpcomingSessionsWithoutLessonPlan([...context.classIds], 7),
@@ -87,7 +97,7 @@ async function getDashboardBase(filters: DashboardFilters, now = new Date()): Pr
   const scopedAssignments = assignments.filter((assignment) => context.classIds.has(assignment.classId));
   const [assignmentSummaries, submissions] = await Promise.all([
     listAssignmentSummariesByIds(scopedAssignments.map((assignment) => assignment.id)),
-    listSubmissionsByStudents(context.students.map((student) => student.id)),
+    scopedSubmissions(scopedAssignments, context.students),
   ]);
   // submittedCount tren assignment_summaries khong duoc cap nhat khi hoc sinh nop bai (Rules
   // chi cho phep giao vien/admin ghi doc nay), nen dem truc tiep tu submissions/ de ra so dung.
@@ -147,15 +157,16 @@ export async function getDashboardLearning(range: DashboardRange, filters: Dashb
   const context = await scopedContext(filters);
   const [sessions, assignments] = await Promise.all([
     listSessions(startOfDay(range.from), endOfDay(range.to)),
-    listAssignments(),
+    listAssignments(startOfDay(subDays(range.to, DASHBOARD_ASSIGNMENT_WINDOW_DAYS))),
   ]);
+  const scoreSince = startOfDay(subDays(range.to, DASHBOARD_SCORE_WINDOW_DAYS));
   const scopedSessions = sessions.filter((session) => context.classIds.has(session.classId) && session.status !== "cancelled");
   const scopedAssignments = assignments.filter((assignment) => context.classIds.has(assignment.classId));
   const [attendance, summaries, submissions, scoreGroups] = await Promise.all([
     listAttendanceBySessionIds(scopedSessions.map((session) => session.id)),
     listAttendanceSummariesBySessionIds(scopedSessions.map((session) => session.id)),
-    listSubmissionsByStudents(context.students.map((student) => student.id)),
-    Promise.all(context.classes.map((klass) => listScoresByClass(klass.id))),
+    scopedSubmissions(scopedAssignments, context.students),
+    Promise.all(context.classes.map((klass) => listScoresByClass(klass.id, scoreSince))),
   ]);
   const scores = scoreGroups.flat().filter((score) => context.classIds.has(score.classId));
   const classById = new Map(context.classes.map((klass) => [klass.id, klass]));

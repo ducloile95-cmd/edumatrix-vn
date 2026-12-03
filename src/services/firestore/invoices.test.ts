@@ -20,7 +20,7 @@ vi.mock("firebase/firestore", () => ({
   doc: vi.fn((...args: unknown[]) => args.length === 1
     ? { id: `invoice-${++firestore.nextId}`, collection: (args[0] as { name: string }).name }
     : { id: args[2], path: `${args[1]}/${args[2]}` }),
-  getDocs: firestore.getDocs,
+  getDocsFromServer: firestore.getDocs,
   documentId: vi.fn(() => "__name__"),
   limit: vi.fn(),
   orderBy: vi.fn(),
@@ -39,7 +39,8 @@ vi.mock("@/services/firestore/authz", () => ({
 }));
 vi.mock("@/services/firestore/students", () => ({ listStudents: vi.fn() }));
 
-import { createInvoices, listInvoices, reconcilePayment, reportPayment } from "@/services/firestore/invoices";
+import { where } from "firebase/firestore";
+import { createInvoices, listDashboardInvoices, listInvoices, reconcilePayment, reportPayment } from "@/services/firestore/invoices";
 import { InvoiceBatchPartialError } from "@/services/firestore/invoiceErrors";
 
 const baseInput = {
@@ -209,5 +210,30 @@ describe("createInvoices", () => {
     await expect(reconcilePayment({ id: "payment-1" } as never, "rejected", "admin-2"))
       .rejects.toThrow("PAYMENT_ALREADY_RECONCILED");
     expect(firestore.transactionUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("listDashboardInvoices", () => {
+  beforeEach(() => {
+    firestore.getDocs.mockReset();
+    vi.mocked(where).mockClear();
+  });
+
+  test("admin reads unpaid invoices plus invoices due in the period, without duplicates", async () => {
+    firestore.getCurrentUserDoc.mockResolvedValue({ uid: "admin-1", role: "admin" });
+    firestore.isAdminUser.mockReturnValue(true);
+    const docOf = (id: string, status: string) => ({ id, data: () => ({ status }) });
+    firestore.getDocs
+      .mockResolvedValueOnce({ docs: [docOf("unpaid-old", "unpaid"), docOf("unpaid-in", "unpaid")] })
+      .mockResolvedValueOnce({ docs: [docOf("unpaid-in", "unpaid"), docOf("paid-in", "paid")] });
+    const from = new Date("2026-07-01T00:00:00");
+    const to = new Date("2026-07-07T23:59:59");
+
+    const result = await listDashboardInvoices(from, to);
+
+    expect(result.map((item) => item.id).sort()).toEqual(["paid-in", "unpaid-in", "unpaid-old"]);
+    expect(where).toHaveBeenCalledWith("status", "in", ["unpaid", "pending", "overdue", "rejected"]);
+    expect(where).toHaveBeenCalledWith("dueAt", ">=", from);
+    expect(where).toHaveBeenCalledWith("dueAt", "<=", to);
   });
 });

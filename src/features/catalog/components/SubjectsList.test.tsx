@@ -32,7 +32,7 @@ describe("SubjectsList information layout", () => {
     ]);
     serviceMocks.setSubjectStatus.mockResolvedValue(undefined);
     serviceMocks.deleteSubject.mockResolvedValue(undefined);
-    serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [] });
+    serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [], cleanup: [] });
   });
 
   afterEach(() => {

@@ -17,7 +17,7 @@ vi.mock("firebase/firestore", () => ({
   deleteDoc: mocks.deleteDoc,
   doc: vi.fn((_db, name: string, id: string) => `${name}/${id}`),
   documentId: vi.fn(() => "__name__"),
-  getDocs: mocks.getDocs,
+  getDocsFromServer: mocks.getDocs,
   limit: vi.fn((value) => ({ limit: value })),
   onSnapshot: vi.fn(),
   orderBy: vi.fn((...values) => ({ orderBy: values })),

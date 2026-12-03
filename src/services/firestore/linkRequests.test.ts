@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("firebase/firestore", () => ({
-  collection: vi.fn(), getDocs: vi.fn(), limit: vi.fn(), onSnapshot: vi.fn(), query: vi.fn(),
+  collection: vi.fn(), getDocsFromServer: vi.fn(), limit: vi.fn(), onSnapshot: vi.fn(), query: vi.fn(),
   doc: vi.fn((_db, name: string, id: string) => ({ id, path: `${name}/${id}` })),
   runTransaction: mocks.runTransaction,
   serverTimestamp: vi.fn(() => "server-time"), setDoc: vi.fn(), updateDoc: vi.fn(), where: vi.fn(),

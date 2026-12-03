@@ -3,7 +3,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -137,7 +137,7 @@ export async function listStandardLessons(
   }
   q = query(q, limit(pageSize));
 
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocsFromServer(q);
   const lessons = snapshot.docs.map((doc) => ({
     id: doc.id,
     ...(doc.data() as StandardLessonDoc),

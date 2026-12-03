@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { BarChart3, CheckCheck, ClipboardList, RotateCcw } from "lucide-react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
@@ -41,7 +42,7 @@ const SCORE_BUCKETS = [
 
 export function LearningOverview({ onOpenAssignments }: { onOpenAssignments: () => void }) {
   const reducedMotion = useReducedMotion();
-  const assignments = useQuery({ queryKey: ["assignments"], queryFn: listAssignments });
+  const assignments = useQuery({ queryKey: ["assignments"], queryFn: () => listAssignments() });
   const assignmentIds = (assignments.data ?? []).map((item) => item.id);
   // Doc theo id cua bai tap trong pham vi: query toan collection bi Rules chan voi giao vien.
   const summaries = useQuery({
@@ -56,6 +57,8 @@ export function LearningOverview({ onOpenAssignments }: { onOpenAssignments: () 
     queryFn: async () => (await Promise.all(classIds.map((classId) => listScoresByClass(classId)))).flat(),
     enabled: classIds.length > 0,
   });
+
+  const failed = [assignments, summaries, classes, scores].filter((item) => item.isError);
 
   const totals = useMemo(() => (summaries.data ?? []).reduce((value, item) => ({
     assigned: value.assigned + item.totalStudents,
@@ -116,6 +119,7 @@ export function LearningOverview({ onOpenAssignments }: { onOpenAssignments: () 
 
   return (
     <div className="space-y-4">
+      {failed.length > 0 && <ErrorState message="Không tải được dữ liệu. Danh sách bên dưới có thể bị thiếu." onRetry={() => failed.forEach((item) => void item.refetch())} />}
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard icon={ClipboardList} tone="warning" value={overview.waiting} label="Cần chấm" hint="Bài nộp đang chờ phản hồi" />
         <StatCard icon={CheckCheck} tone="success" value={`${overview.submittedPercent}%`} label="Đã nộp" hint={`${overview.submitted}/${overview.assigned} lượt được giao`} />

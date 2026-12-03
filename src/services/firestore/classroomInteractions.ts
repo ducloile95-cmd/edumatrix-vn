@@ -2,7 +2,7 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
+  getDocsFromServer,
   increment,
   limit,
   query,
@@ -72,7 +72,7 @@ export async function getSessionStudentReviews(
   sessionId: string,
   classId: string,
 ): Promise<(SessionStudentReviewDoc & { id: string })[]> {
-  const snapshot = await getDocs(query(
+  const snapshot = await getDocsFromServer(query(
     collection(db, COLLECTIONS.SESSION_STUDENT_REVIEWS),
     where("classId", "==", classId),
     where("sessionId", "==", sessionId),
@@ -85,7 +85,7 @@ export async function getSessionAttendanceEntries(
   sessionId: string,
   classId: string,
 ): Promise<(AttendanceDoc & { id: string })[]> {
-  const snapshot = await getDocs(query(
+  const snapshot = await getDocsFromServer(query(
     collection(db, COLLECTIONS.ATTENDANCE),
     where("classId", "==", classId),
     where("sessionId", "==", sessionId),

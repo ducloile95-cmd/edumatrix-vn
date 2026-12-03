@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { endOfDay, format, startOfDay } from "date-fns";
 import { AlertTriangle, BookOpenCheck, RefreshCw, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Cloud, GraduationCap, MessageCircle, QrCode, Settings2, UserRound, UserX, type LucideIcon } from "lucide-react";
 import { EmptyState } from "@/components/feedback/EmptyState";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -15,7 +15,7 @@ import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { listClasses } from "@/services/firestore/classes";
 import { listCourses } from "@/services/firestore/courses";
-import { listInvoices } from "@/services/firestore/invoices";
+import { listDashboardInvoices } from "@/services/firestore/invoices";
 import { getAcademicSettings, getIntegrationSettings, getPaymentSettings } from "@/services/firestore/settings";
 import { dashboardRange, getAdminDashboard, getDashboardLearning, getTeacherDashboard, type AdminDashboardData, type DashboardFilters, type TeacherDashboardData } from "@/services/firestore/staffDashboard";
 import { listUsersByRole } from "@/services/firestore/users";
@@ -86,10 +86,12 @@ export default function StaffDashboardPage() {
   const { firebaseUser, role, userDoc } = useAuth();
   const isAdmin = role === USER_ROLES.ADMIN;
   const reducedMotion = useReducedMotion();
-  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [days, setDays] = useState<7 | 30 | 90>(7);
   const [filters, setFilters] = useState<DashboardFilters>({});
   const [showFilters, setShowFilters] = useState(false);
   const range = useMemo(() => dashboardRange(days), [days]);
+  // Ky tai chinh tron ngay de han nop dau ky khong bi bo sot do gio hien tai.
+  const financePeriod = useMemo(() => ({ from: startOfDay(range.from), to: endOfDay(range.to) }), [range]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
@@ -106,7 +108,7 @@ export default function StaffDashboardPage() {
   const teachers = useQuery({ queryKey: ["dashboard-filter-teachers"], queryFn: () => listUsersByRole("teacher"), enabled: isAdmin });
   const academic = useQuery({ queryKey: ["settings", "academic"], queryFn: getAcademicSettings, enabled: !!firebaseUser });
   const overview = useQuery<AdminDashboardData | TeacherDashboardData>({
-    queryKey: ["staff-dashboard", "overview", role, firebaseUser?.uid, days, filters],
+    queryKey: ["staff-dashboard", "overview", role, firebaseUser?.uid, filters],
     queryFn: () => isAdmin ? getAdminDashboard(range, filters) : getTeacherDashboard(firebaseUser?.uid ?? "", range, filters),
     enabled: !!firebaseUser && (isAdmin || role === USER_ROLES.TEACHER),
     staleTime: DASHBOARD_STALE_MS,
@@ -121,7 +123,7 @@ export default function StaffDashboardPage() {
   });
   const finance = useQuery({
     queryKey: ["staff-dashboard", "finance", role, firebaseUser?.uid, days, filters.classId, filters.courseId, filters.teacherId],
-    queryFn: listInvoices,
+    queryFn: () => listDashboardInvoices(financePeriod.from, financePeriod.to),
     enabled: !!firebaseUser && tab === "finance",
     staleTime: DASHBOARD_STALE_MS,
   });
@@ -139,7 +141,7 @@ export default function StaffDashboardPage() {
       ((!filters.classId && !filters.teacherId) || scopedStudentIds.has(invoice.studentId)),
     );
   }, [classes.data, filters.classId, filters.courseId, filters.teacherId, finance.data]);
-  const financeMetrics = useMemo(() => buildFinanceMetrics(filteredFinanceInvoices), [filteredFinanceInvoices]);
+  const financeMetrics = useMemo(() => buildFinanceMetrics(filteredFinanceInvoices, new Date(), financePeriod), [filteredFinanceInvoices, financePeriod]);
   const teacherWorkload = useMemo(() => (teachers.data ?? []).map((teacher) => {
     const assignedClasses = (classes.data ?? []).filter((klass) => klass.teacherIds.includes(teacher.uid) && (!filters.courseId || klass.courseId === filters.courseId));
     return { uid: teacher.uid, name: teacher.displayName, classes: assignedClasses.length, students: new Set(assignedClasses.flatMap((klass) => klass.studentIds)).size };
@@ -232,7 +234,7 @@ export default function StaffDashboardPage() {
       </QueryPanel>}
 
       {tab === "finance" && <QueryPanel loading={finance.isLoading} error={finance.isError} retry={() => finance.refetch()}>
-        <><p className="text-xs leading-5 text-neutral-500">{isAdmin ? "Theo dõi thu học phí và tuổi nợ toàn trung tâm." : "Dữ liệu chỉ đọc của học sinh thuộc lớp phụ trách."}</p><Panel title={isAdmin ? "Tài chính và công nợ" : "Tài chính học sinh phụ trách"} description={isAdmin ? "Các số liệu tài chính theo phạm vi đã chọn." : "Giáo viên tạo được hóa đơn cho lớp phụ trách; chỉ Admin đối soát thanh toán."} action={<Link to={ROUTES.STAFF_INVOICES} className="inline-flex min-h-9 items-center rounded-input px-3 text-xs font-bold text-primary-700 hover:bg-primary-50">Mở module học phí</Link>}><div className="grid divide-y divide-neutral-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Chưa thu</p><p className="mt-1 text-xl font-black text-neutral-900">{money(financeMetrics.outstandingAmount)}</p></div><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Quá hạn</p><p className="mt-1 text-xl font-black text-danger-700">{money(financeMetrics.overdueAmount)}</p></div><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Chờ xác nhận</p><p className="mt-1 text-xl font-black text-neutral-900">{financeMetrics.pendingCount}</p></div>{isAdmin && <div className="p-5"><p className="text-xs font-semibold text-neutral-500">Tỉ lệ thu</p><p className="mt-1 text-xl font-black text-success-700">{financeMetrics.collectionRate}%</p></div>}</div>{isAdmin && <Suspense fallback={<div className="p-4"><LoadingSkeleton rows={4} /></div>}><FinanceAgingChart aging={financeMetrics.aging} reducedMotion={reducedMotion} money={money} /></Suspense>}</Panel></>
+        <><p className="text-xs leading-5 text-neutral-500">{isAdmin ? "Theo dõi thu học phí và tuổi nợ toàn trung tâm." : "Dữ liệu chỉ đọc của học sinh thuộc lớp phụ trách."}</p><Panel title={isAdmin ? "Tài chính và công nợ" : "Tài chính học sinh phụ trách"} description={isAdmin ? "Các số liệu tài chính theo phạm vi đã chọn." : "Giáo viên tạo được hóa đơn cho lớp phụ trách; chỉ Admin đối soát thanh toán."} action={<Link to={ROUTES.STAFF_INVOICES} className="inline-flex min-h-9 items-center rounded-input px-3 text-xs font-bold text-primary-700 hover:bg-primary-50">Mở module học phí</Link>}><div className="grid divide-y divide-neutral-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Chưa thu</p><p className="mt-1 text-xl font-black text-neutral-900">{money(financeMetrics.outstandingAmount)}</p></div><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Quá hạn</p><p className="mt-1 text-xl font-black text-danger-700">{money(financeMetrics.overdueAmount)}</p></div><div className="p-5"><p className="text-xs font-semibold text-neutral-500">Chờ xác nhận</p><p className="mt-1 text-xl font-black text-neutral-900">{financeMetrics.pendingCount}</p></div>{isAdmin && <div className="p-5"><p className="text-xs font-semibold text-neutral-500">Tỉ lệ thu {days} ngày</p><p className="mt-1 text-xl font-black text-success-700">{financeMetrics.collectionRate}%</p></div>}</div>{isAdmin && <Suspense fallback={<div className="p-4"><LoadingSkeleton rows={4} /></div>}><FinanceAgingChart aging={financeMetrics.aging} reducedMotion={reducedMotion} money={money} /></Suspense>}</Panel></>
       </QueryPanel>}
 
       {tab === "system" && isAdmin && <Panel title="Trạng thái vận hành" description="Các kết nối dành riêng cho Admin." action={<Link to={`${ROUTES.STAFF_SETTINGS}?section=integrations`} className="inline-flex items-center gap-1 text-xs font-bold text-primary-700"><Settings2 size={14} />Quản lý</Link>}><div className="grid md:grid-cols-3"><div className="flex items-center gap-3 border-b border-neutral-100 px-5 py-4 md:border-b-0 md:border-r"><Cloud size={18} className="text-primary-600" /><p className="text-xs font-bold">Google Drive<br /><span className="font-normal text-neutral-500">{isGoogleDriveConfigured() && integrationSettings.data?.driveFolderId ? "Sẵn sàng" : "Cần cấu hình"}</span></p></div><div className="flex items-center gap-3 border-b border-neutral-100 px-5 py-4 md:border-b-0 md:border-r"><MessageCircle size={18} className="text-primary-600" /><p className="text-xs font-bold">Messenger Worker<br /><span className="font-normal text-neutral-500">{import.meta.env.VITE_MESSENGER_WORKER_URL ? "Đã kết nối" : "Thiếu endpoint"}</span></p></div><div className="flex items-center gap-3 px-5 py-4"><QrCode size={18} className="text-primary-600" /><p className="text-xs font-bold">VietQR<br /><span className="font-normal text-neutral-500">{paymentSettings.data?.accountNumber ? "Đã thiết lập" : "Cần thiết lập"}</span></p></div></div></Panel>}

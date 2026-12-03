@@ -66,7 +66,7 @@ export default function ClassesPage() {
         title="Xóa vĩnh viễn lớp học?"
         description={
           deletingClass
-            ? `Lớp "${deletingClass.name}" chỉ được xóa khi không còn học sinh, buổi học hoặc dữ liệu nghiệp vụ liên quan. Hành động này không thể hoàn tác.`
+            ? `Lớp "${deletingClass.name}" chỉ được xóa khi không còn học sinh, buổi đã học hoặc dữ liệu nghiệp vụ liên quan. Buổi chưa diễn ra và ghi danh đã kết thúc sẽ bị xóa kèm. Hành động này không thể hoàn tác.`
             : undefined
         }
       >

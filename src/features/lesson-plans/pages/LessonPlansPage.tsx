@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { listClasses } from "@/services/firestore/classes";
 import { loadSessionDraft } from "@/services/firestore/lessonPlanGeneration";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { Modal } from "@/components/ui/Modal";
 import { Tabs, Tab } from "@/components/ui/Tabs";
 import { LessonPlanForm } from "@/features/lesson-plans/components/LessonPlanForm";
@@ -138,6 +139,8 @@ export default function LessonPlansPage() {
       >
         {prefill.isLoading ? (
           <p className="p-6 text-sm text-neutral-500">Đang điền sẵn từ bài chuẩn…</p>
+        ) : prefill.isError ? (
+          <ErrorState message="Không tải được bài chuẩn để điền sẵn." onRetry={() => void prefill.refetch()} />
         ) : (
           <LessonPlanForm
             editingPlan={editingPlan}

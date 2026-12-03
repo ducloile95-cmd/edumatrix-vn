@@ -1,6 +1,6 @@
 import {
   collection,
-  getDocs,
+  getDocsFromServer,
   limit,
   query,
   startAfter,
@@ -20,7 +20,8 @@ export async function listAllQueryDocuments(
     const pageConstraints = [...constraints];
     if (cursor) pageConstraints.push(startAfter(cursor));
     pageConstraints.push(limit(pageSize));
-    const snapshot = await getDocs(query(collection(db, collectionName), ...pageConstraints));
+    // Khong dung getDocs: khi het quota/mat mang no tra ve danh sach rong nhu thanh cong.
+    const snapshot = await getDocsFromServer(query(collection(db, collectionName), ...pageConstraints));
     documents.push(...snapshot.docs);
     cursor = snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1] : null;
     if (snapshot.docs.length < pageSize) break;
@@ -34,7 +35,7 @@ export async function listQueryDocumentsPage(
   constraints: QueryConstraint[],
   pageSize: number,
 ): Promise<QueryDocumentSnapshot<DocumentData>[]> {
-  const snapshot = await getDocs(query(
+  const snapshot = await getDocsFromServer(query(
     collection(db, collectionName),
     ...constraints,
     limit(pageSize),

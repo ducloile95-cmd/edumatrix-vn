@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { assertDeletionAllowed, batchCommit, batchSet, batchUpdate, getCurrentUserDoc, getDoc, getDocs, isAdminUser, isTeacherUser, runTransaction, transactionDelete, transactionGet, transactionSet, transactionUpdate, writeBatch } = vi.hoisted(() => ({
+const { assertDeletionAllowed, assertStillDisposable, batchCommit, batchSet, batchUpdate, getCurrentUserDoc, getDoc, getDocs, isAdminUser, isTeacherUser, runTransaction, transactionDelete, transactionGet, transactionSet, transactionUpdate, writeBatch } = vi.hoisted(() => ({
   assertDeletionAllowed: vi.fn(),
+  assertStillDisposable: vi.fn(),
   batchCommit: vi.fn(),
   batchSet: vi.fn(),
   batchUpdate: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
   doc: vi.fn((_db, name: string, id?: string) => id ? `${name}/${id}` : `${name}/new`),
   getDoc,
-  getDocs,
+  getDocsFromServer: getDocs,
   increment: vi.fn((value) => ({ increment: value })),
   limit: vi.fn(),
   orderBy: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("firebase/firestore", () => ({
   writeBatch,
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));
-vi.mock("@/services/firestore/deletionDependencies", () => ({ assertDeletionAllowed }));
+vi.mock("@/services/firestore/deletionDependencies", () => ({ assertDeletionAllowed, assertStillDisposable }));
 vi.mock("@/services/firestore/authz", () => ({
   getCurrentUserDoc,
   isAdminUser,
@@ -198,7 +199,8 @@ describe("listClasses pagination", () => {
 
 describe("deleteClass pagination", () => {
   beforeEach(() => {
-    assertDeletionAllowed.mockReset().mockResolvedValue(undefined);
+    assertDeletionAllowed.mockReset().mockResolvedValue([]);
+    assertStillDisposable.mockReset().mockResolvedValue(undefined);
     batchCommit.mockReset().mockResolvedValue(undefined);
     batchUpdate.mockReset();
     writeBatch.mockReset().mockReturnValue({ update: batchUpdate, commit: batchCommit });
@@ -229,6 +231,17 @@ describe("deleteClass pagination", () => {
     expect(batchCommit).not.toHaveBeenCalled();
     expect(transactionUpdate).toHaveBeenCalledWith("courses/course-1", { classRevision: { increment: 1 } });
     expect(transactionDelete).toHaveBeenCalledWith("classes/class-1");
+  });
+
+  test("deletes disposable records with the class, and nothing when one became active again", async () => {
+    assertDeletionAllowed.mockResolvedValue(["sessions/s1", "enrollments/e1"]);
+    await deleteClass("class-1");
+    expect(transactionDelete.mock.calls.flat()).toEqual(["sessions/s1", "enrollments/e1", "classes/class-1"]);
+
+    transactionDelete.mockClear();
+    assertStillDisposable.mockRejectedValueOnce(new Error("DELETION_BLOCKED"));
+    await expect(deleteClass("class-1")).rejects.toThrow("DELETION_BLOCKED");
+    expect(transactionDelete).not.toHaveBeenCalled();
   });
 
   test("does not mutate anything when a dependency blocks deletion", async () => {

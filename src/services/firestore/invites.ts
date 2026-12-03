@@ -1,7 +1,7 @@
 import {
   collection,
   doc,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -31,7 +31,7 @@ export interface CreateInviteInput {
  */
 export async function createInvite(actor: User, input: CreateInviteInput): Promise<void> {
   const email = normalizeEmail(input.email);
-  const existingUsers = await getDocs(query(
+  const existingUsers = await getDocsFromServer(query(
     collection(db, COLLECTIONS.USERS),
     where("email", "==", email),
     limit(1),

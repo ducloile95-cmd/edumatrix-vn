@@ -64,7 +64,7 @@ beforeEach(() => {
     { uid: "teacher-1", displayName: "Cô An" },
     { uid: "teacher-2", displayName: "Thầy Bình" },
   ]);
-  serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [] });
+  serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [], cleanup: [] });
   serviceMocks.deleteStudent.mockResolvedValue(undefined);
   serviceMocks.updateStudentWithRelations.mockResolvedValue(undefined);
 });

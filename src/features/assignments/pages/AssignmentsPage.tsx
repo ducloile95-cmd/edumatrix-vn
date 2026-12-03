@@ -27,7 +27,7 @@ export default function AssignmentsPage({ embedded = false }: { embedded?: boole
   const classes = useQuery({ queryKey: ["classes"], queryFn: listClasses });
   const students = useQuery({ queryKey: ["students"], queryFn: listStudents });
   const studentNames = new Map(students.data?.map((student) => [student.id, student.fullName]));
-  const assignments = useQuery({ queryKey: ["assignments"], queryFn: listAssignments });
+  const assignments = useQuery({ queryKey: ["assignments"], queryFn: () => listAssignments() });
   const summaries = useQuery({
     queryKey: ["assignment-summaries", assignments.data?.map((item) => item.id)],
     queryFn: () => listAssignmentSummariesByIds(assignments.data?.map((item) => item.id) ?? []),

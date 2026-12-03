@@ -22,7 +22,7 @@ vi.mock("firebase/firestore", () => ({
     ? { id: "plan-1", path: "lesson_plans/plan-1" }
     : `${args[1]}/${args[2]}`),
   getDoc: vi.fn(),
-  getDocs,
+  getDocsFromServer: getDocs,
   limit: vi.fn((value) => ({ limit: value })),
   orderBy: vi.fn(),
   query: vi.fn((...values) => values),

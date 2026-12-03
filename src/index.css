@@ -402,6 +402,19 @@ html[data-demo-motion="reduced"] :is(.motion-card:hover, .icon-button:hover, but
   .modal-panel[data-state="closed"] { animation-name: modal-sheet-out; }
 }
 
+/* Tablet/laptop: chữ và khoảng cách (rem) nhỏ hơn một bậc để không bị "phóng to" so với màn hình lớn. */
+@media (min-width: 768px) and (max-width: 1599px) {
+  :root { --web-font-size-adjustment: -1px; }
+}
+/* Chỉ thu khoảng cách khi dùng chuột; màn cảm ứng giữ nguyên vùng chạm. */
+@media (min-width: 768px) and (max-width: 1599px) and (pointer: fine) {
+  :root { font-size: 87.5%; }
+}
+/* iOS tự phóng to cả trang khi chạm vào ô nhập có chữ dưới 16px. */
+@supports (-webkit-touch-callout: none) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
 /* Web View: let content shrink with its viewport. */
 @media (min-width: 768px) {
   #main-content, #main-content > div { min-width: 0; max-width: 100%; }

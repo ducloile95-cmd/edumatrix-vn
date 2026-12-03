@@ -1,9 +1,9 @@
 import {
+  arrayRemove,
   collection,
   doc,
   getDoc,
-  getDocs,
-  onSnapshot,
+  getDocsFromServer,
   orderBy,
   query,
   runTransaction,
@@ -121,7 +121,7 @@ export async function listUsersByIds(uids: string[]): Promise<(UserDoc & { uid: 
 /** Giao vien khong duoc quet toan bo users (rules): danh ba nhan su + phu huynh cua hoc sinh minh phu trach. */
 export async function listTeacherVisibleUsers(parentUids: string[]): Promise<(UserDoc & { uid: string })[]> {
   const [staffSnap, parents] = await Promise.all([
-    getDocs(query(collection(db, COLLECTIONS.USERS), where("role", "in", ["admin", "teacher"]))),
+    getDocsFromServer(query(collection(db, COLLECTIONS.USERS), where("role", "in", ["admin", "teacher"]))),
     listUsersByIds(parentUids),
   ]);
   const staff = staffSnap.docs.map((d) => ({ uid: d.id, ...decodeUserDoc(d.data(), `${COLLECTIONS.USERS}/${d.id}`) }));
@@ -137,19 +137,6 @@ export async function updateParentProfile(uid: string, input: ParentProfileInput
   if (input.phone !== undefined) payload.phone = input.phone;
   if (input.facebookUrl !== undefined) payload.facebookUrl = input.facebookUrl;
   await updateDoc(doc(db, COLLECTIONS.USERS, uid), payload);
-}
-
-export function subscribeUsers(
-  onData: (users: (UserDoc & { uid: string })[]) => void,
-  onError?: (error: Error) => void,
-): () => void {
-  const q = query(collection(db, COLLECTIONS.USERS), orderBy("createdAt", "desc"));
-  return onSnapshot(q, (snap) => {
-    onData(snap.docs.map((entry) => ({
-      uid: entry.id,
-      ...decodeUserDoc(entry.data(), `${COLLECTIONS.USERS}/${entry.id}`),
-    })));
-  }, (error) => onError?.(error));
 }
 
 export async function updateUserAccount(actor: User, uid: string, input: UpdateUserAccountInput): Promise<void> {
@@ -202,6 +189,12 @@ export async function deleteUserAccount(actor: User, uid: string): Promise<void>
     const userSnap = await transaction.get(userRef);
     if (!userSnap.exists()) throw new Error("USER_NOT_FOUND");
     const currentUser = userSnap.data() as UserDoc;
+    // Go lien ket phu huynh khoi hoc sinh thay vi chan xoa.
+    const studentSnaps = await Promise.all(currentUser.studentIds
+      .map((studentId) => transaction.get(doc(db, COLLECTIONS.STUDENTS, studentId))));
+    studentSnaps.forEach((studentSnap) => {
+      if (studentSnap.exists()) transaction.update(studentSnap.ref, { parentUids: arrayRemove(uid), updatedAt: serverTimestamp() });
+    });
 
     transaction.delete(userRef);
     return currentUser;
@@ -237,7 +230,10 @@ export async function updateNotificationPrefs(uid: string, prefs: Record<string,
   });
 }
 
-/** Danh sach tai khoan active theo role - dung de chon Giao vien khi tao/sua lop (Phase 3). */
+/**
+ * Danh sach tai khoan active theo role - dung de chon Giao vien khi tao/sua lop (Phase 3).
+ * role "teacher" tra ca Admin: Admin duoc phan cong / tu dung lop nhu giao vien.
+ */
 export async function listUsersByRole(role: UserRole): Promise<(UserDoc & { uid: string })[]> {
   const currentUser = await getCurrentUserDoc();
   if (!currentUser) return [];
@@ -247,7 +243,7 @@ export async function listUsersByRole(role: UserRole): Promise<(UserDoc & { uid:
 
   const documents = await listAllQueryDocuments(
     COLLECTIONS.USERS,
-    [where("role", "==", role), where("status", "==", "active")],
+    [role === "teacher" ? where("role", "in", ["admin", "teacher"]) : where("role", "==", role), where("status", "==", "active")],
     50,
   );
   return documents.map((d) => ({

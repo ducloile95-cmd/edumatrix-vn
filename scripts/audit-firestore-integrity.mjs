@@ -97,7 +97,7 @@ export function auditCollections(collections) {
     for (const teacherId of asArray(course.teacherIds)) {
       const teacher = byId.users.get(teacherId);
       if (!teacher) add("COURSE_TEACHER_MISSING", "courses", course.id, teacherId);
-      else if (teacher.role !== "teacher") add("COURSE_TEACHER_ROLE_INVALID", "courses", course.id, teacherId);
+      else if (teacher.role !== "teacher" && teacher.role !== "admin") add("COURSE_TEACHER_ROLE_INVALID", "courses", course.id, teacherId);
       else if (teacher.status !== "active" && course.status === "active") add("ACTIVE_COURSE_TEACHER_INACTIVE", "courses", course.id, teacherId);
     }
     if (course.activeCurriculumId) {
@@ -133,7 +133,7 @@ export function auditCollections(collections) {
     for (const teacherId of asArray(klass.teacherIds)) {
       const teacher = byId.users.get(teacherId);
       if (!teacher) add("CLASS_TEACHER_MISSING", "classes", klass.id, teacherId);
-      else if (teacher.role !== "teacher") add("CLASS_TEACHER_ROLE_INVALID", "classes", klass.id, teacherId);
+      else if (teacher.role !== "teacher" && teacher.role !== "admin") add("CLASS_TEACHER_ROLE_INVALID", "classes", klass.id, teacherId);
       else if (klass.status === "active" && teacher.status !== "active") add("ACTIVE_CLASS_TEACHER_INACTIVE", "classes", klass.id, teacherId);
       if (course && !asArray(course.teacherIds).includes(teacherId)) {
         add("CLASS_TEACHER_NOT_IN_COURSE", "classes", klass.id, teacherId);

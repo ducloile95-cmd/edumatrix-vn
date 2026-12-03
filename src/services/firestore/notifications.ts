@@ -1,7 +1,7 @@
 import {
   collection,
   doc,
-  getDocs,
+  getDocsFromServer,
   query,
   serverTimestamp,
   where,
@@ -20,11 +20,11 @@ export interface ViewerNotification {
   isRead: boolean;
 }
 
-const PER_STUDENT_LIMIT = 20;
-const TOTAL_LIMIT = 50;
+const PER_STUDENT_LIMIT = 10;
+const TOTAL_LIMIT = 20;
 const READ_BATCH_LIMIT = 10;
-// Moi lan tai ~20 doc/hoc sinh; poll 15s tung chiem gan het 50k doc/ngay cua Spark.
-export const VIEWER_NOTIFICATION_REFRESH_MS = 5 * 60_000;
+// O lai goi Spark (50k doc/ngay): moi lan tai ~10 doc/hoc sinh, 15 phut/lan (spec giam luot doc, dot 1).
+export const VIEWER_NOTIFICATION_REFRESH_MS = 15 * 60_000;
 
 function readId(uid: string, announcementId: string): string {
   return `${uid}_${announcementId}`;
@@ -48,7 +48,7 @@ export async function listViewerNotifications(
 
   for (let offset = 0; offset < unique.length; offset += 30) {
     const announcementIds = unique.slice(offset, offset + 30).map((item) => item.id);
-    const snapshot = await getDocs(
+    const snapshot = await getDocsFromServer(
       query(
         collection(db, COLLECTIONS.NOTIFICATION_READS),
         where("uid", "==", uid),

@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { db } from "@/services/firebase/firestoreClient";
 import { COLLECTIONS } from "@/constants/collections";
 import { listSessionsByClass } from "@/services/firestore/sessions";
@@ -185,7 +185,7 @@ export async function getLessonPlanBySession(
       }
     }
   }
-  const snapshot = await getDocs(query(
+  const snapshot = await getDocsFromServer(query(
     collection(db, COLLECTIONS.LESSON_PLANS),
     where("classId", "==", classId),
     where("sessionId", "==", sessionId),

@@ -1,4 +1,5 @@
 import {
+  Timestamp,
   collection,
   doc,
   getDoc,
@@ -50,14 +51,16 @@ export async function createAssignment(
   });
 }
 
-export async function listAssignments(): Promise<(AssignmentDoc & { id: string })[]> {
+/** dueSince: chi lay bai co han nop tu ngay nay (dashboard dung de khong doc toan bo lich su tren goi Spark). */
+export async function listAssignments(dueSince?: Date): Promise<(AssignmentDoc & { id: string })[]> {
   const currentUser = await getCurrentUserDoc();
   if (!currentUser || (!isAdminUser(currentUser) && !isTeacherUser(currentUser))) return [];
+  const dueFilter = dueSince ? [where("dueAt", ">=", Timestamp.fromDate(dueSince))] : [];
 
   if (isAdminUser(currentUser)) {
     return listAllPages<AssignmentDoc>(
       COLLECTIONS.ASSIGNMENTS,
-      [orderBy("dueAt", "desc")],
+      [...dueFilter, orderBy("dueAt", "desc")],
       200,
     );
   }
@@ -65,7 +68,7 @@ export async function listAssignments(): Promise<(AssignmentDoc & { id: string }
   const classes = await listClasses();
   const groups = await Promise.all(classes.map((klass) => listAllPages<AssignmentDoc>(
     COLLECTIONS.ASSIGNMENTS,
-    [where("classId", "==", klass.id)],
+    [where("classId", "==", klass.id), ...dueFilter],
     200,
   )));
   return groups.flat().sort((a, b) => b.dueAt.toMillis() - a.dueAt.toMillis());
@@ -143,6 +146,29 @@ export async function listSubmissionsByStudents(studentIds: string[], pageSize =
   )));
 
   return groups.flat();
+}
+
+/** Bai nop cua dung cac bai tap da chon; giu classId == de Rules giao vien chung minh duoc lop. */
+export async function listSubmissionsByAssignments(
+  assignments: Array<{ id: string; classId: string }>,
+  pageSize = 300,
+): Promise<(SubmissionDoc & { id: string })[]> {
+  const idsByClass = new Map<string, string[]>();
+  assignments.forEach(({ id, classId }) => {
+    const ids = idsByClass.get(classId) ?? [];
+    if (!ids.includes(id)) ids.push(id);
+    idsByClass.set(classId, ids);
+  });
+  const queries = [...idsByClass].flatMap(([classId, ids]) => {
+    const chunks: string[][] = [];
+    for (let index = 0; index < ids.length; index += 30) chunks.push(ids.slice(index, index + 30));
+    return chunks.map((chunk) => listAllPages<SubmissionDoc>(
+      COLLECTIONS.SUBMISSIONS,
+      [where("classId", "==", classId), where("assignmentId", "in", chunk)],
+      pageSize,
+    ));
+  });
+  return (await Promise.all(queries)).flat();
 }
 
 export async function listSubmissionPreviewsByStudents(studentIds: string[], maxPerStudent: number): Promise<(SubmissionDoc & { id: string })[]> {

@@ -490,6 +490,45 @@ describe("classes - ownership qua studentIds", () => {
     );
   });
 
+  test("Chi Admin luu tru duoc lop da ket thuc; lop dang hoat dong khong luu tru duoc", async () => {
+    const archive = { archivedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await assertFails(updateDoc(doc(asAdmin(), "classes", "class_001"), archive));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), "classes", "class_001"), { status: "completed" });
+    });
+    await assertFails(updateDoc(doc(asTeacher(), "classes", "class_001"), archive));
+    await assertSucceeds(updateDoc(doc(asAdmin(), "classes", "class_001"), archive));
+    await assertSucceeds(updateDoc(doc(asAdmin(), "classes", "class_001"), { archivedAt: null, updatedAt: serverTimestamp() }));
+  });
+
+  test("Xoa lop kem 200 buoi chua dien ra, ke ca khi khoa hoc cu thieu truong", async () => {
+    const future = Timestamp.fromMillis(Date.now() + 86_400_000);
+    const past = Timestamp.fromMillis(Date.now() - 86_400_000);
+    const session = { classId: "class_001", title: "x", startAt: future, endAt: future, location: "", status: "scheduled", note: "", makeUpForSessionId: null, createdAt: past, updatedAt: past };
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const seed = writeBatch(db);
+      for (let i = 0; i < 200; i += 1) seed.set(doc(db, "sessions", `s${i}`), session);
+      seed.set(doc(db, "sessions", "past"), { ...session, startAt: past, endAt: past });
+      seed.set(doc(db, "sessions", "done"), { ...session, status: "completed" });
+      // Khoa hoc cu thieu pricePerSession.
+      seed.set(doc(db, "courses", "course_001"), { name: "Old", subjectIds: ["IELTS"], teacherIds: [TEACHER_UID], status: "active" });
+      await seed.commit();
+    });
+    const deleteWith = (db: ReturnType<typeof asAdmin>, ids: string[]) => {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "courses", "course_001"), { classRevision: 1 });
+      ids.forEach((id) => batch.delete(doc(db, "sessions", id)));
+      batch.delete(doc(db, "classes", "class_001"));
+      return batch.commit();
+    };
+    await assertFails(deleteDoc(doc(asAdmin(), "sessions", "s0")));
+    await assertFails(deleteWith(asTeacher(), ["s0"]));
+    await assertFails(deleteWith(asAdmin(), ["past"]));
+    await assertFails(deleteWith(asAdmin(), ["done"]));
+    await assertSucceeds(deleteWith(asAdmin(), Array.from({ length: 200 }, (_, i) => `s${i}`)));
+  });
+
   test("Chi Admin duoc xoa cung lop hoc", async () => {
     await assertFails(deleteDoc(doc(asViewer(), "classes", "class_001")));
     await assertFails(deleteDoc(doc(asTeacher(), "classes", "class_001")));

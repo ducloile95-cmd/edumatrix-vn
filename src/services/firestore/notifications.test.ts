@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn((_db, name: string) => name),
   doc: vi.fn((_db, name: string, id: string) => `${name}/${id}`),
-  getDocs: mocks.getDocs,
+  getDocsFromServer: mocks.getDocs,
   query: vi.fn((...values) => values),
   serverTimestamp: vi.fn(() => "server-time"),
   where: vi.fn((...values) => ({ where: values })),
@@ -36,7 +36,7 @@ describe("viewer notifications", () => {
     mocks.writeBatch.mockReturnValue({ set: mocks.batchSet, commit: mocks.batchCommit });
   });
 
-  test("requests at most 20 announcements per student and keeps every child", async () => {
+  test("requests at most 10 announcements per student and keeps every child", async () => {
     mocks.listAnnouncementsByStudent.mockImplementation(async (studentId: string) => [
       { id: `a-${studentId}`, title: studentId, message: "", createdAt: { toMillis: () => 1 } },
     ]);
@@ -44,8 +44,8 @@ describe("viewer notifications", () => {
 
     const result = await listViewerNotifications("parent-1", ["student-1", "student-2"]);
 
-    expect(mocks.listAnnouncementsByStudent).toHaveBeenCalledWith("student-1", 20);
-    expect(mocks.listAnnouncementsByStudent).toHaveBeenCalledWith("student-2", 20);
+    expect(mocks.listAnnouncementsByStudent).toHaveBeenCalledWith("student-1", 10);
+    expect(mocks.listAnnouncementsByStudent).toHaveBeenCalledWith("student-2", 10);
     expect(result.map((item) => item.id).sort()).toEqual(["a-student-1", "a-student-2"]);
   });
 

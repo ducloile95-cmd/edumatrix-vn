@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { DataListPanel } from "@/components/ui/dataListLayout";
 import { FilterSelect, FilterToolbar } from "@/components/ui/FilterToolbar";
 import { Modal } from "@/components/ui/Modal";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { useToast } from "@/components/feedback/toastContext";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { listSubjects } from "@/services/firestore/subjects";
@@ -41,12 +42,12 @@ export function StandardLessonLibrary({ onEdit, onCreateNew }: StandardLessonLib
   } | null>(null);
 
   // Queries
-  const { data: subjects = [] } = useQuery({
+  const { data: subjects = [], isError: subjectsError, refetch: refetchSubjects } = useQuery({
     queryKey: ["subjects"],
     queryFn: listSubjects,
   });
 
-  const { data: lessonsResult, refetch } = useQuery({
+  const { data: lessonsResult, isError: lessonsError, refetch } = useQuery({
     queryKey: ["standard-lessons", subjectId, approvalStatus, page],
     queryFn: () =>
       listStandardLessons(
@@ -115,6 +116,7 @@ export function StandardLessonLibrary({ onEdit, onCreateNew }: StandardLessonLib
 
   return (
     <div className="flex flex-col h-full bg-neutral-50/50 p-6 min-h-0">
+      {(subjectsError || lessonsError) && <ErrorState message="Không tải được dữ liệu. Danh sách bên dưới có thể bị thiếu." onRetry={() => { if (subjectsError) void refetchSubjects(); if (lessonsError) void refetch(); }} />}
       {/* Search and Filters */}
       <FilterToolbar label="Bộ lọc thư viện bài học chuẩn" className="[&>div]:xl:grid-cols-[minmax(260px,1fr)_240px_auto] mb-4">
         <FilterSelect

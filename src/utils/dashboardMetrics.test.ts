@@ -43,3 +43,16 @@ it("a rejected invoice is still owed; a void invoice is not", () => {
   expect(result.outstandingAmount).toBe(300);
   expect(result.collectionRate).toBe(25);
 });
+
+it("collection rate counts only invoices due in the period; debt still counts every unpaid invoice", () => {
+  const now = new Date("2026-07-19T00:00:00Z");
+  const result = buildFinanceMetrics([
+    invoice("old-paid", 900, "paid", new Date("2026-05-01T00:00:00Z")),
+    invoice("old-late", 200, "overdue", new Date("2026-06-01T00:00:00Z")),
+    invoice("in-paid", 100, "paid", new Date("2026-07-15T00:00:00Z")),
+    invoice("in-unpaid", 300, "unpaid", new Date("2026-07-16T00:00:00Z")),
+  ], now, { from: new Date("2026-07-13T00:00:00Z"), to: now });
+  expect(result.collectionRate).toBe(25);
+  expect(result.outstandingAmount).toBe(500);
+  expect(result.overdueAmount).toBe(500);
+});

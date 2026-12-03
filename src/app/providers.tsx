@@ -5,6 +5,8 @@ import { ToastProvider } from "@/components/feedback/ToastProvider";
 import { ConfirmProvider } from "@/components/feedback/ConfirmProvider";
 import { AppearanceProvider } from "@/features/preferences/AppearanceContext";
 import { QueryCacheUserBoundary } from "@/app/QueryCacheUserBoundary";
+import { QuotaExhaustedNotice } from "@/app/QuotaExhaustedNotice";
+import { retryUnlessQuotaExhausted } from "@/app/quotaExhausted";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -16,7 +18,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
             staleTime: 10 * 60_000,
             gcTime: 30 * 60_000,
             refetchOnWindowFocus: false,
-            retry: 1,
+            retry: retryUnlessQuotaExhausted,
           },
         },
       }),
@@ -27,7 +29,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
           <ConfirmProvider>
-            <AuthProvider><QueryCacheUserBoundary />{children}</AuthProvider>
+            <AuthProvider><QueryCacheUserBoundary /><QuotaExhaustedNotice />{children}</AuthProvider>
           </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
