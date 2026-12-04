@@ -1,8 +1,9 @@
 import { MAX_IMPORT_LESSONS } from "@/constants/standardLessonImport";
 import type { StandardLessonDoc, StandardLessonInput, SubjectDoc } from "@/types/academic";
+import type { SheetCell } from "@/utils/readXlsxSheet";
 
 export { MAX_IMPORT_LESSONS };
-export type SheetCell = string | number | boolean | Date | null | undefined;
+export type { SheetCell };
 export interface ImportIssue { row: number; message: string }
 export interface StandardLessonImportResult {
   lessons: Array<{ row: number; subjectCode: string; input: StandardLessonInput }>;
