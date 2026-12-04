@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, ArrowDown, Check, Play, Plus, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -17,6 +17,9 @@ import {
   publishCourseCurriculum,
 } from "@/services/firestore/courseCurricula";
 import { listAllStandardLessons } from "@/services/firestore/standardLessons";
+import { listSubjects } from "@/services/firestore/subjects";
+import { CurriculumLessonOptions } from "@/features/lesson-plans/components/CurriculumLessonOptions";
+import { compareStandardLessons } from "@/utils/standardLessonOrder";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import type { CourseCurriculumItemDoc, CourseDoc, StandardLessonDoc } from "@/types/academic";
 
@@ -136,14 +139,10 @@ function CurriculumItemRow({
             disabled={status !== "draft"}
             className="flex-1 rounded-input border border-neutral-200 bg-neutral-0 px-2 py-1 text-xs focus:border-primary-500 focus:outline-none font-medium"
           >
-            <option value="">-- Chọn bài học chuẩn --</option>
-            {standardLessons
-              .filter((sl) => sl.approvalStatus === "approved" && (!selectedCourse?.subjectIds || selectedCourse.subjectIds.includes(sl.subjectId)))
-              .map((sl) => (
-                <option key={sl.id} value={sl.id}>
-                  {sl.title} ({sl.approvalStatus === "approved" ? "đã duyệt" : sl.approvalStatus === "pending" ? "chờ duyệt" : "nháp"})
-                </option>
-              ))}
+            <CurriculumLessonOptions
+              selectedId={item.standardLessonId}
+              lessons={standardLessons.filter((sl) => !selectedCourse?.subjectIds || selectedCourse.subjectIds.includes(sl.subjectId))}
+            />
           </select>
         </div>
       </div>
@@ -188,9 +187,14 @@ export function CourseCurriculumWorkspace() {
   });
 
   const { data: standardLessons = [], isError: lessonsError, refetch: refetchLessons } = useQuery({
-    queryKey: ["standard-lessons-all", "approved"],
+    queryKey: ["standard-lessons", "approved"],
     queryFn: () => listAllStandardLessons({ approvalStatus: "approved" }),
   });
+  const { data: lessonSubjects = [] } = useQuery({ queryKey: ["subjects"], queryFn: listSubjects });
+  const orderedLessons = useMemo(() => {
+    const names = new Map(lessonSubjects.map((subject) => [subject.id, subject.name]));
+    return [...standardLessons].sort(compareStandardLessons((id) => names.get(id) ?? id));
+  }, [standardLessons, lessonSubjects]);
 
   // Mutations
   const createDraftMutation = useMutation({
@@ -244,18 +248,24 @@ export function CourseCurriculumWorkspace() {
     },
   });
 
+  const showItemError = () => showToast({
+    title: "Không lưu được thay đổi",
+    description: "Nếu buổi này đang gắn bài đã tạm dừng hoặc lưu trữ, hãy chọn bài khác trước.",
+    tone: "error",
+  });
+
   const handleSwap = async (idxA: number, idxB: number) => {
     if (idxA < 0 || idxA >= curriculumItems.length || idxB < 0 || idxB >= curriculumItems.length) return;
     const itemA = curriculumItems[idxA];
     const itemB = curriculumItems[idxB];
 
-    await swapCourseCurriculumItems(itemA.id, itemB.id);
+    await swapCourseCurriculumItems(itemA.id, itemB.id).catch(showItemError);
     refetchItems();
   };
 
   const handleUpdateItem = async (itemId: string, field: CurriculumEditableField, value: CurriculumEditableValue) => {
     const changes = { [field]: value } as Partial<Pick<CourseCurriculumItemDoc, CurriculumEditableField>>;
-    await updateCourseCurriculumItem(itemId, changes);
+    await updateCourseCurriculumItem(itemId, changes).catch(showItemError);
     refetchItems();
   };
 
@@ -394,7 +404,7 @@ export function CourseCurriculumWorkspace() {
                     idx={idx}
                     totalItemsCount={curriculumItems.length}
                     status={activeCurriculum.status}
-                    standardLessons={standardLessons}
+                    standardLessons={orderedLessons}
                     selectedCourse={selectedCourse}
                     handleSwap={handleSwap}
                     handleUpdateItem={handleUpdateItem}

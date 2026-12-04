@@ -28,8 +28,8 @@ export interface LessonPlanLinks {
 
 /** isStandardLesson chi la co UI; rules validLessonPlanData (hasOnly) tu choi truong nay. */
 function lessonPlanFields(input: LessonPlanFormValues) {
-  const { isStandardLesson, ...fields } = input;
-  void isStandardLesson;
+  const { isStandardLesson, programName, sequenceNumber, durationMinutes, ...fields } = input;
+  void [isStandardLesson, programName, sequenceNumber, durationMinutes];
   return {
     ...fields,
     classId: nullable(input.classId),

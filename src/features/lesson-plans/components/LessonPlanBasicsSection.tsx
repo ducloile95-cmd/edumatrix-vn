@@ -53,6 +53,7 @@ export function LessonPlanBasicsSection({
           </div>
 
           {isStandardLesson ? (
+            <>
             <div>
               <label htmlFor="lp-subject" className={LABEL}>
                 Môn học<span className="ml-0.5 text-danger-500">*</span>
@@ -65,6 +66,16 @@ export function LessonPlanBasicsSection({
               </select>
               {errors.subjectId && <p role="alert" className="mt-1 text-xs text-danger-700">{errors.subjectId.message}</p>}
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              {([["programName", "Bộ giáo án", "col-span-2"], ["sequenceNumber", "STT trong bộ", ""], ["durationMinutes", "Thời lượng (phút)", ""]] as const).map(([name, label, span]) => (
+                <div key={name} className={span}>
+                  <label htmlFor={`lp-${name}`} className={LABEL}>{label}</label>
+                  <input id={`lp-${name}`} inputMode={name === "programName" ? "text" : "numeric"} className={INPUT} {...register(name)} />
+                  {errors[name] && <p role="alert" className="mt-1 text-xs text-danger-700">{errors[name]?.message}</p>}
+                </div>
+              ))}
+            </div>
+            </>
           ) : (
             <>
               <div>
@@ -101,14 +112,16 @@ export function LessonPlanBasicsSection({
             </>
           )}
 
-          <div>
-            <label htmlFor="lp-status" className={LABEL}>Trạng thái</label>
-            <select id="lp-status" className={INPUT} {...register("status")}>
-              <option value="draft">Bản nháp</option>
-              <option value="published">Xuất bản</option>
-              <option value="archived">Lưu trữ</option>
-            </select>
-          </div>
+          {!isStandardLesson && (
+            <div>
+              <label htmlFor="lp-status" className={LABEL}>Trạng thái</label>
+              <select id="lp-status" className={INPUT} {...register("status")}>
+                <option value="draft">Bản nháp</option>
+                <option value="published">Xuất bản</option>
+                <option value="archived">Lưu trữ</option>
+              </select>
+            </div>
+          )}
 
           {!isStandardLesson && selectedClass && (
             <div className="flex flex-wrap gap-2 text-xs">

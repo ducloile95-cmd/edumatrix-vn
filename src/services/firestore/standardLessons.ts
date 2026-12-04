@@ -1,6 +1,8 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocsFromServer,
@@ -10,7 +12,6 @@ import {
   runTransaction,
   serverTimestamp,
   startAfter,
-  Timestamp,
   where,
   writeBatch,
   type DocumentData,
@@ -21,42 +22,22 @@ import { COLLECTIONS } from "@/constants/collections";
 import { MAX_IMPORT_LESSONS } from "@/constants/standardLessonImport";
 import type { StandardLessonDoc, StandardLessonApprovalStatus, StandardLessonInput } from "@/types/academic";
 
-export async function createStandardLesson(
-  input: Omit<StandardLessonDoc, "approvalStatus" | "revision" | "createdBy" | "createdAt" | "updatedAt">,
-  createdBy: string
-): Promise<string> {
-  const lessonRef = collection(db, COLLECTIONS.STANDARD_LESSONS);
-  const newLesson: StandardLessonDoc = {
-    ...input,
-    approvalStatus: "draft",
-    revision: 1,
-    createdBy,
-    createdAt: Timestamp.now(),
-    updatedAt: Timestamp.now(),
-  };
-  const docRef = await addDoc(lessonRef, {
-    ...newLesson,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  return docRef.id;
+const initialStatus = (approve: boolean) => (approve ? { approvalStatus: "approved", everApproved: true } : { approvalStatus: "draft" });
+
+function newLesson(input: StandardLessonInput, createdBy: string, approve: boolean) {
+  return { ...input, ...initialStatus(approve), revision: 1, createdBy, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+}
+
+export async function createStandardLesson(input: StandardLessonInput, createdBy: string, approve = false): Promise<string> {
+  return (await addDoc(collection(db, COLLECTIONS.STANDARD_LESSONS), newLesson(input, createdBy, approve))).id;
 }
 
 /** 1 batch duy nhat (<= 300 bai < gioi han 500 thao tac): nhap ca file hoac khong nhap gi. */
-export async function importStandardLessons(lessons: StandardLessonInput[], createdBy: string): Promise<number> {
+export async function importStandardLessons(lessons: StandardLessonInput[], createdBy: string, approve = false): Promise<number> {
   if (lessons.length === 0) return 0;
   if (lessons.length > MAX_IMPORT_LESSONS) throw new Error("IMPORT_TOO_MANY_LESSONS");
   const batch = writeBatch(db);
-  lessons.forEach((lesson) => {
-    batch.set(doc(collection(db, COLLECTIONS.STANDARD_LESSONS)), {
-      ...lesson,
-      approvalStatus: "draft",
-      revision: 1,
-      createdBy,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  });
+  lessons.forEach((lesson) => batch.set(doc(collection(db, COLLECTIONS.STANDARD_LESSONS)), newLesson(lesson, createdBy, approve)));
   await batch.commit();
   return lessons.length;
 }
@@ -67,10 +48,7 @@ export async function getStandardLesson(id: string): Promise<(StandardLessonDoc 
   return { id: snap.id, ...(snap.data() as StandardLessonDoc) };
 }
 
-export async function updateStandardLesson(
-  id: string,
-  input: Partial<Omit<StandardLessonDoc, "approvalStatus" | "revision" | "createdBy" | "createdAt" | "updatedAt">>
-): Promise<void> {
+export async function updateStandardLesson(id: string, input: StandardLessonInput, approve = false): Promise<void> {
   const lessonRef = doc(db, COLLECTIONS.STANDARD_LESSONS, id);
   await runTransaction(db, async (transaction) => {
     const lessonSnap = await transaction.get(lessonRef);
@@ -79,41 +57,47 @@ export async function updateStandardLesson(
     if (lesson.approvalStatus !== "draft") throw new Error("STANDARD_LESSON_NOT_EDITABLE");
     transaction.update(lessonRef, {
       ...input,
+      programName: input.programName ?? deleteField(),
+      sequenceNumber: input.sequenceNumber ?? deleteField(),
+      ...(approve ? initialStatus(true) : {}),
       revision: lesson.revision + 1,
       updatedAt: serverTimestamp(),
     });
   });
 }
 
-async function transitionStandardLesson(
-  id: string,
-  from: StandardLessonApprovalStatus[],
-  approvalStatus: StandardLessonApprovalStatus,
-): Promise<void> {
-  const lessonRef = doc(db, COLLECTIONS.STANDARD_LESSONS, id);
-  await runTransaction(db, async (transaction) => {
-    const lessonSnap = await transaction.get(lessonRef);
-    if (!lessonSnap.exists()) throw new Error("STANDARD_LESSON_NOT_FOUND");
-    const lesson = lessonSnap.data() as StandardLessonDoc;
-    if (!from.includes(lesson.approvalStatus)) throw new Error("STANDARD_LESSON_TRANSITION_INVALID");
-    transaction.update(lessonRef, { approvalStatus, updatedAt: serverTimestamp() });
-  });
+export type StandardLessonAction = "submit" | "approve" | "return" | "pause" | "resume" | "reopen" | "archive";
+export const STANDARD_LESSON_ACTIONS: Record<StandardLessonAction, { from: StandardLessonApprovalStatus[]; to: StandardLessonApprovalStatus }> = {
+  submit: { from: ["draft"], to: "pending" },
+  approve: { from: ["draft", "pending"], to: "approved" },
+  return: { from: ["pending"], to: "draft" },
+  pause: { from: ["approved"], to: "paused" },
+  resume: { from: ["paused"], to: "approved" },
+  reopen: { from: ["paused"], to: "draft" },
+  archive: { from: ["approved", "paused"], to: "archived" },
+};
+
+/** Batch khong doc lai du lieu; rules tu choi ca lo neu co bai vua bi nguoi khac doi. */
+export async function transitionStandardLessons(
+  lessons: Array<{ id: string; approvalStatus: StandardLessonApprovalStatus }>,
+  action: StandardLessonAction,
+): Promise<number> {
+  const { from, to } = STANDARD_LESSON_ACTIONS[action];
+  const eligible = lessons.filter((lesson) => from.includes(lesson.approvalStatus));
+  if (eligible.length > MAX_IMPORT_LESSONS) throw new Error("TOO_MANY_LESSONS");
+  if (eligible.length === 0) return 0;
+  const batch = writeBatch(db);
+  eligible.forEach((lesson) => batch.update(doc(db, COLLECTIONS.STANDARD_LESSONS, lesson.id), {
+    approvalStatus: to,
+    ...(action === "submit" || action === "return" ? {} : { everApproved: true }),
+    updatedAt: serverTimestamp(),
+  }));
+  await batch.commit();
+  return eligible.length;
 }
 
-export async function submitStandardLessonForApproval(id: string): Promise<void> {
-  await transitionStandardLesson(id, ["draft"], "pending");
-}
-
-export async function approveStandardLesson(id: string): Promise<void> {
-  await transitionStandardLesson(id, ["pending"], "approved");
-}
-
-export async function returnStandardLesson(id: string): Promise<void> {
-  await transitionStandardLesson(id, ["pending"], "draft");
-}
-
-export async function archiveStandardLesson(id: string): Promise<void> {
-  await transitionStandardLesson(id, ["approved"], "archived");
+export async function deleteStandardLesson(id: string): Promise<void> {
+  await deleteDoc(doc(db, COLLECTIONS.STANDARD_LESSONS, id));
 }
 
 export async function listStandardLessons(

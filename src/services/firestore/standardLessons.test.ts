@@ -5,6 +5,8 @@ const { getDocs } = vi.hoisted(() => ({ getDocs: vi.fn() }));
 vi.mock("firebase/firestore", () => ({
   addDoc: vi.fn(),
   collection: vi.fn((_db, name: string) => name),
+  deleteDoc: vi.fn(),
+  deleteField: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
   getDocsFromServer: getDocs,
@@ -16,6 +18,7 @@ vi.mock("firebase/firestore", () => ({
   startAfter: vi.fn(),
   Timestamp: { now: vi.fn() },
   where: vi.fn(),
+  writeBatch: vi.fn(),
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));
 

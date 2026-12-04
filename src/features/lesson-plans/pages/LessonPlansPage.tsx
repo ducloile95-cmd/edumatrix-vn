@@ -20,6 +20,7 @@ export default function LessonPlansPage() {
 
   const [formOpen, setFormOpen] = useState(() => searchParams.get("create") === "lesson-plan");
   const [editingPlan, setEditingPlan] = useState<(LessonPlanDoc & { id: string }) | null>(null);
+  const [editingStandard, setEditingStandard] = useState<(StandardLessonDoc & { id: string }) | null>(null);
   const [initialSession, setInitialSession] = useState<InitialSession | null>(null);
   const { data: classes = [] } = useQuery({ queryKey: ["classes"], queryFn: listClasses });
   const sessionClass = initialSession ? classes.find((item) => item.id === initialSession.classId) ?? null : null;
@@ -40,38 +41,35 @@ export default function LessonPlansPage() {
   };
 
   function openCreate() {
+    setEditingStandard(null);
     setEditingPlan(null);
     setInitialSession(null);
     setFormOpen(true);
   }
 
   function openCreateForSession(session: InitialSession) {
+    setEditingStandard(null);
     setEditingPlan(null);
     setInitialSession(session);
     setFormOpen(true);
   }
 
   function openEdit(plan: LessonPlanDoc & { id: string }) {
+    setEditingStandard(null);
     setEditingPlan(plan);
     setInitialSession(null);
     setFormOpen(true);
   }
 
   function openEditStandard(lesson: StandardLessonDoc & { id: string }) {
-    openEdit({
-      ...lesson,
-      classId: null,
-      courseId: null,
-      sessionId: null,
-      notesAfterTeaching: "",
-      attachmentUrl: null,
-      attachmentLabel: "",
-      publicSummary: "",
-      status: "draft",
-    });
+    setEditingPlan(null);
+    setInitialSession(null);
+    setEditingStandard(lesson);
+    setFormOpen(true);
   }
 
   function handleDone() {
+    setEditingStandard(null);
     setFormOpen(false);
     setEditingPlan(null);
     setInitialSession(null);
@@ -135,7 +133,7 @@ export default function LessonPlansPage() {
         onClose={handleDone}
         size="2xl"
         bodyClassName="flex flex-col overflow-hidden"
-        title={editingPlan ? "Sửa giáo án" : "Soạn giáo án mới"}
+        title={editingStandard ? "Sửa bài chuẩn" : editingPlan ? "Sửa giáo án" : activeWorkspace === "library" ? "Soạn bài chuẩn" : "Soạn giáo án mới"}
       >
         {prefill.isLoading ? (
           <p className="p-6 text-sm text-neutral-500">Đang điền sẵn từ bài chuẩn…</p>
@@ -144,6 +142,7 @@ export default function LessonPlansPage() {
         ) : (
           <LessonPlanForm
             editingPlan={editingPlan}
+            editingStandard={editingStandard}
             onDone={handleDone}
             createLinks={prefillDraft?.createLinks ?? null}
             {...(prefillDraft ? { prefillNotice: `Đã điền sẵn từ bài chuẩn: ${prefillDraft.sourceTitle}` } : {})}

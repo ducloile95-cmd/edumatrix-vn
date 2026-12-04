@@ -20,6 +20,7 @@ import {
   listLessonPlanTemplates,
   updateLessonPlan,
 } from "@/services/firestore/lessonPlans";
+import { createStandardLesson, listAllStandardLessons, updateStandardLesson } from "@/services/firestore/standardLessons";
 import { getIntegrationSettings } from "@/services/firestore/settings";
 import {
   connectGoogleDrive,
@@ -30,13 +31,17 @@ import {
   uploadGoogleDriveFile,
 } from "@/services/integrations/googleDrive";
 import { lessonPlanFormSchema, type LessonPlanFormValues } from "@/schemas/lessonPlan";
-import type { LessonPlanDoc, LessonPlanDriveAttachment } from "@/types/academic";
+import type { LessonPlanDoc, LessonPlanDriveAttachment, StandardLessonDoc } from "@/types/academic";
 import { invalidateLessonPlanQueries } from "@/hooks/queryInvalidation";
+import { toStandardLessonInput } from "@/utils/standardLessonForm";
+import { hasSequenceConflict } from "@/utils/standardLessonOrder";
 import { pickCreateLinks, type SessionCreateLinks } from "@/utils/standardLessonToDraft";
 
 interface LessonPlanFormProps {
   /** Neu co gia tri => form o che do sua. */
   editingPlan?: (LessonPlanDoc & { id: string }) | null;
+  /** Neu co gia tri => form sua bai chuan. */
+  editingStandard?: (StandardLessonDoc & { id: string }) | null;
   onDone?: () => void;
   initialValues?: Partial<LessonPlanFormValues>;
   /** Lien ket khung chuong trinh khi form duoc dien san tu bai chuan. */
@@ -65,6 +70,9 @@ const DEFAULT_VALUES: LessonPlanFormValues = {
   publicSummary: "",
   status: "draft",
   isStandardLesson: false,
+  programName: "",
+  sequenceNumber: "",
+  durationMinutes: "90",
 };
 
 const TEXTAREA = "min-h-20 w-full rounded-input border border-neutral-300 p-3 text-sm focus:border-primary-500";
@@ -84,11 +92,14 @@ function driveAttachmentFromPlan(plan?: LessonPlanDoc | null): LessonPlanDriveAt
   };
 }
 
-export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks, prefillNotice }: LessonPlanFormProps) {
-  const { firebaseUser } = useAuth();
+export function LessonPlanForm({ editingPlan, editingStandard, onDone, initialValues, createLinks, prefillNotice }: LessonPlanFormProps) {
+  const { firebaseUser, userDoc } = useAuth();
+  const isAdmin = userDoc?.role === "admin";
+  const isEditing = !!editingPlan || !!editingStandard;
+  // Lay che do tu trang goi, khong lay tu ban nhap tu luu: tranh ghi nham bo suu tap.
+  const isStandardLesson = !!editingStandard || (!editingPlan && !!initialValues?.isStandardLesson);
   const confirm = useConfirm();
   const queryClient = useQueryClient();
-  const isEditing = !!editingPlan;
   const driveInputRef = useRef<HTMLInputElement>(null);
   const lastDraftContext = useRef<{ classId: string | null; sessionId: string | null } | null>(null);
   const [driveAttachment, setDriveAttachment] = useState<LessonPlanDriveAttachment | null>(() => driveAttachmentFromPlan(editingPlan));
@@ -119,27 +130,44 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
   const activities = useFieldArray({ control, name: "activities" });
 
   const watchedValues = watch();
-  const isStandardLesson = watchedValues.isStandardLesson;
   const uid = firebaseUser?.uid ?? "";
+  // Bai chuan co khoa nhap rieng, khong dung chung voi giao an lop chua chon lop.
+  const draftClassId = isStandardLesson ? "standard" : watchedValues.classId;
 
   // Debounced Auto-Save Draft
   useEffect(() => {
     if (isEditing || !uid) return;
     const timer = setTimeout(() => {
-      const currentContext = { classId: watchedValues.classId ?? null, sessionId: watchedValues.sessionId ?? null };
+      const currentContext = { classId: draftClassId ?? null, sessionId: watchedValues.sessionId ?? null };
       const previousContext = lastDraftContext.current;
       if (previousContext && (previousContext.classId !== currentContext.classId || previousContext.sessionId !== currentContext.sessionId)) {
         removeLessonPlanDraft(uid, previousContext.classId, previousContext.sessionId);
       }
-      saveLessonPlanDraft(uid, watchedValues.classId, watchedValues.sessionId, watchedValues);
+      saveLessonPlanDraft(uid, draftClassId, watchedValues.sessionId, watchedValues);
       lastDraftContext.current = currentContext;
     }, 1200);
     return () => clearTimeout(timer);
-  }, [watchedValues, isEditing, uid]);
+  }, [watchedValues, draftClassId, isEditing, uid]);
 
   useEffect(() => {
     setDriveAttachment(driveAttachmentFromPlan(editingPlan));
     setDriveError(null);
+    if (editingStandard) {
+      reset({
+        ...DEFAULT_VALUES,
+        title: editingStandard.title,
+        subjectId: editingStandard.subjectId,
+        objectives: editingStandard.objectives,
+        preparation: editingStandard.preparation,
+        activities: editingStandard.activities,
+        homework: editingStandard.homework,
+        programName: editingStandard.programName ?? "",
+        sequenceNumber: editingStandard.sequenceNumber ? String(editingStandard.sequenceNumber) : "",
+        durationMinutes: String(editingStandard.durationMinutes),
+        isStandardLesson: true,
+      });
+      return;
+    }
     if (editingPlan) {
       reset({
         title: editingPlan.title,
@@ -156,20 +184,20 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
         attachmentLabel: editingPlan.attachmentLabel,
         publicSummary: editingPlan.publicSummary,
         status: editingPlan.status,
-        isStandardLesson: !editingPlan.classId,
+        isStandardLesson: false,
       });
     } else {
-      const classId = initialValues?.classId ?? null;
+      const classId = isStandardLesson ? "standard" : initialValues?.classId ?? null;
       const sessionId = initialValues?.sessionId ?? null;
       const saved = loadLessonPlanDraft(uid, classId, sessionId);
       reset({ ...DEFAULT_VALUES, ...initialValues });
       if (!saved) return;
       let cancelled = false;
       void confirm({ title: "Khôi phục bản nháp?", message: "Có một bản nháp tự động lưu của giáo án này chưa được lưu lại.", confirmLabel: "Khôi phục", cancelLabel: "Bắt đầu mới", tone: "primary" })
-        .then((restore) => { if (restore && !cancelled) reset(saved); });
+        .then((restore) => { if (restore && !cancelled) reset({ ...DEFAULT_VALUES, ...saved, isStandardLesson }); });
       return () => { cancelled = true; };
     }
-  }, [confirm, editingPlan, initialValues, reset, uid]);
+  }, [confirm, editingPlan, editingStandard, initialValues, isStandardLesson, reset, uid]);
 
   const classId = watch("classId");
   const selectedClass = classes?.find((item) => item.id === classId) ?? null;
@@ -189,17 +217,25 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
   const durationMatches = sessionDurationMinutes != null && totalMinutes === sessionDurationMinutes;
 
   const saveMutation = useMutation({
-    mutationFn: async (values: LessonPlanFormValues) => {
-      if (isEditing) await updateLessonPlan(editingPlan.id, values, driveAttachment);
+    mutationFn: async ({ values, approve }: { values: LessonPlanFormValues; approve: boolean }) => {
+      if (isStandardLesson) {
+        const input = toStandardLessonInput(values);
+        const lessons = await queryClient.fetchQuery({ queryKey: ["standard-lessons", "all"], queryFn: () => listAllStandardLessons(), staleTime: 0 });
+        if (hasSequenceConflict(lessons, input, editingStandard?.id)) throw new Error("SEQUENCE_CONFLICT");
+        if (editingStandard) await updateStandardLesson(editingStandard.id, input, approve);
+        else await createStandardLesson(input, uid, approve);
+      } else if (editingPlan) await updateLessonPlan(editingPlan.id, values, driveAttachment);
       else await createLessonPlan(values, firebaseUser?.uid ?? "unknown", driveAttachment, pickCreateLinks(createLinks, values.sessionId));
     },
     onSuccess: () => {
-      removeLessonPlanDraft(uid, watchedValues.classId, watchedValues.sessionId);
+      if (!isEditing) removeLessonPlanDraft(uid, draftClassId, watchedValues.sessionId);
       reset(DEFAULT_VALUES);
-      invalidateLessonPlanQueries(queryClient);
+      if (isStandardLesson) void queryClient.invalidateQueries({ queryKey: ["standard-lessons"] });
+      else invalidateLessonPlanQueries(queryClient);
       onDone?.();
     },
   });
+  const save = (approve: boolean) => handleSubmit((values) => saveMutation.mutate({ values, approve }));
 
   const templateMutation = useMutation({
     mutationFn: () => {
@@ -257,7 +293,7 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
   }
 
   return (
-    <form onSubmit={handleSubmit((values) => saveMutation.mutate(values))} className="flex h-full min-h-0 flex-col">
+    <form onSubmit={save(isStandardLesson && isAdmin)} className="flex h-full min-h-0 flex-col">
       {prefillNotice && !isEditing && (
         <p className="shrink-0 border-b border-primary-100 bg-primary-50 px-4 py-2 text-sm text-primary-800" role="status">
           {prefillNotice}
@@ -279,18 +315,20 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
             subjects={subjects}
           />
 
-          <LessonPlanDriveSection
-            driveAttachment={driveAttachment}
-            driveBusy={driveBusy}
-            driveConfigured={driveConfigured}
-            driveFolderId={driveFolderId}
-            driveError={driveError}
-            driveInputRef={driveInputRef}
-            pickDriveFile={pickDriveFile}
-            uploadDriveFile={uploadDriveFile}
-            register={register}
-            errors={errors}
-          />
+          {!isStandardLesson && (
+            <LessonPlanDriveSection
+              driveAttachment={driveAttachment}
+              driveBusy={driveBusy}
+              driveConfigured={driveConfigured}
+              driveFolderId={driveFolderId}
+              driveError={driveError}
+              driveInputRef={driveInputRef}
+              pickDriveFile={pickDriveFile}
+              uploadDriveFile={uploadDriveFile}
+              register={register}
+              errors={errors}
+            />
+          )}
         </div>
 
         <div className="space-y-4 bg-neutral-50/60 p-4 lg:min-h-0 lg:overflow-y-auto lg:p-5">
@@ -341,16 +379,18 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
             </div>
           </div>
 
-          <div className={BLOCK}>
-            <h3 className={SECTION_TITLE}>Tóm tắt công khai <span className="text-xs font-normal normal-case tracking-normal text-neutral-500">— phụ huynh xem khi giáo án được xuất bản</span></h3>
-            <textarea className={TEXTAREA} {...register("publicSummary")} />
-          </div>
+          {!isStandardLesson && (
+            <div className={BLOCK}>
+              <h3 className={SECTION_TITLE}>Tóm tắt công khai <span className="text-xs font-normal normal-case tracking-normal text-neutral-500">— phụ huynh xem khi giáo án được xuất bản</span></h3>
+              <textarea className={TEXTAREA} {...register("publicSummary")} />
+            </div>
+          )}
         </div>
       </div>
 
       <div className="flex flex-none flex-col gap-2 border-t border-neutral-200 bg-neutral-0/95 px-4 py-3 shadow-up backdrop-blur sm:px-5">
         {saveMutation.isError && (
-          <p role="alert" className="text-sm text-danger-700">Không thể lưu giáo án. Vui lòng thử lại.</p>
+          <p role="alert" className="text-sm text-danger-700">{saveMutation.error?.message === "SEQUENCE_CONFLICT" ? "STT này đã có trong bộ giáo án. Hãy chọn số khác." : "Không thể lưu giáo án. Vui lòng thử lại."}</p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" onClick={() => templateMutation.mutate()} disabled={templateMutation.isPending}>
@@ -362,14 +402,15 @@ export function LessonPlanForm({ editingPlan, onDone, initialValues, createLinks
               if (formState.isDirty && !(await confirm({ title: "Thoát mà không lưu?", message: "Các thay đổi trên giáo án sẽ bị bỏ.", confirmLabel: "Thoát" }))) {
                 return;
               }
-              removeLessonPlanDraft(uid, watchedValues.classId, watchedValues.sessionId);
+              if (!isEditing) removeLessonPlanDraft(uid, draftClassId, watchedValues.sessionId);
               onDone?.();
             }}
           >
             Hủy
           </Button>
+          {isStandardLesson && isAdmin && <Button disabled={saveMutation.isPending} onClick={save(false)}>Lưu nháp</Button>}
           <Button type="submit" variant="primary" disabled={saveMutation.isPending} icon={<Save size={16} />}>
-            {saveMutation.isPending ? "Đang lưu..." : isEditing ? "Lưu thay đổi" : "Lưu giáo án"}
+            {saveMutation.isPending ? "Đang lưu..." : isStandardLesson ? (isAdmin ? "Lưu và duyệt" : "Lưu nháp") : isEditing ? "Lưu thay đổi" : "Lưu giáo án"}
           </Button>
         </div>
       </div>
