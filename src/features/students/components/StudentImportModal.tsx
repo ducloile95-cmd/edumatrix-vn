@@ -40,6 +40,7 @@ export function StudentImportModal({ open, onClose }: { open: boolean; onClose: 
       submitting.current = false;
       void queryClient.invalidateQueries({ queryKey: ["students"] });
       void queryClient.invalidateQueries({ queryKey: ["classes"] });
+      void queryClient.invalidateQueries({ queryKey: ["class"] });
     },
   });
 
@@ -60,7 +61,7 @@ export function StudentImportModal({ open, onClose }: { open: boolean; onClose: 
     reset();
     setReading(true);
     try {
-      const rows = await readXlsxSheet(file, TOO_BIG);
+      const rows = await readXlsxSheet(file, TOO_BIG, true);
       const today = formatInTimeZone(new Date(), "Asia/Ho_Chi_Minh", "yyyy-MM-dd");
       setResult(parseStudentRows(rows, students.data ?? [], classes.data ?? [], today));
     } catch (error) {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import { renderWithQueryClient } from "@/test/renderWithQueryClient";
 import { StudentImportModal } from "@/features/students/components/StudentImportModal";
 
@@ -45,10 +46,14 @@ describe("StudentImportModal", () => {
     const button = screen.getByRole("button", { name: "Nhập 1 học sinh" });
     fireEvent.click(button); fireEvent.click(button);
     await waitFor(() => expect(mocks.importStudents).toHaveBeenCalledTimes(1));
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     fireEvent.click(screen.getByRole("button", { name: "Đóng hộp thoại" }));
     expect(onClose).not.toHaveBeenCalled();
     finish([{ row: 2, code: "HS0002", status: "saved", message: "" }]);
     await screen.findByText(/Đã lưu 1/);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["class"] });
+    invalidate.mockRestore();
+    expect(mocks.readXlsxSheet).toHaveBeenCalledWith(expect.anything(), expect.any(String), true);
     expect(screen.queryByRole("button", { name: /^Nhập \d/ })).toBeNull();
   });
 

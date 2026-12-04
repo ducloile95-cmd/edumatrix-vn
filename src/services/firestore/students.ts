@@ -162,10 +162,12 @@ const IMPORT_ERRORS: Record<string, string> = {
   "permission-denied": "Bị từ chối quyền, hoặc còn ghi danh cũ cùng mã và lớp",
 };
 /** Loi mang: may chu co the da ghi xong truoc khi mat ket noi. */
-const UNKNOWN_RESULT_CODES = ["unavailable", "deadline-exceeded", "cancelled", "unknown"];
+const UNKNOWN_RESULT_CODES = ["unavailable", "deadline-exceeded", "cancelled", "unknown", "internal"];
 
 async function importStudentGroup(rows: StudentImportRow[]): Promise<void> {
+  let runs = 0;
   await runTransaction(db, async (transaction) => {
+    runs += 1;
     const classRef = rows[0].classId ? doc(db, COLLECTIONS.CLASSES, rows[0].classId) : null;
     const studentRefs = rows.map((row) => doc(db, COLLECTIONS.STUDENTS, row.code));
     const [classSnap, studentSnaps] = await Promise.all([
@@ -173,6 +175,8 @@ async function importStudentGroup(rows: StudentImportRow[]): Promise<void> {
       Promise.all(studentRefs.map((ref) => transaction.get(ref))),
     ]);
     const taken = studentSnaps.find((snap) => snap.exists());
+    // Firebase tu chay lai khi mat phan hoi: lan truoc co the da luu chinh cac ma nay.
+    if (taken && runs > 1) throw new Error("IMPORT_RESULT_UNKNOWN");
     if (taken) throw new Error(`Mã ${taken.id} vừa được dùng`);
     const klass = classSnap?.exists() ? classSnap.data() as ClassDoc : null;
     if (classRef && !klass) throw new Error("CLASS_NOT_FOUND");
@@ -231,7 +235,7 @@ export async function importStudents(rows: StudentImportRow[]): Promise<StudentI
       } catch (error) {
         const code = (error as { code?: string }).code ?? "";
         const raw = error instanceof Error ? error.message : String(error);
-        status = UNKNOWN_RESULT_CODES.includes(code) ? "unknown" : "failed";
+        status = UNKNOWN_RESULT_CODES.includes(code) || raw === "IMPORT_RESULT_UNKNOWN" ? "unknown" : "failed";
         message = status === "unknown" ? "Mất kết nối, có thể đã lưu" : IMPORT_ERRORS[code] ?? IMPORT_ERRORS[raw] ?? raw;
       }
       outcomes.push(...group.map(({ row, code }) => ({ row, code, status, message })));

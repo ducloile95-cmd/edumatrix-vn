@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ readSheet: vi.fn(), needsUnzipWorker: vi.fn() }));
@@ -24,6 +25,13 @@ describe("readXlsxSheet", () => {
     mocks.needsUnzipWorker.mockReturnValue(true);
     await expect(readXlsxSheet(fileOf("a.xlsx"), "quá lớn")).rejects.toThrow("quá lớn");
     expect(mocks.readSheet).not.toHaveBeenCalled();
+  });
+
+  test("rejects Excel error cells only when asked", async () => {
+    const bytes = zipSync({ "xl/worksheets/sheet1.xml": strToU8('<c r="E2" t="e"><v>#N/A</v></c>') });
+    const file = { name: "a.xlsx", size: bytes.length, arrayBuffer: async () => bytes.slice().buffer } as unknown as File;
+    await expect(readXlsxSheet(file, "quá lớn", true)).rejects.toThrow("ô lỗi");
+    await expect(readXlsxSheet(file, "quá lớn")).resolves.toEqual([["Họ tên"]]);
   });
 
   test("explains an unreadable file", async () => {

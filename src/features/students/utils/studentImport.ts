@@ -105,7 +105,8 @@ export function parseStudentRows(
 
     const messages: string[] = [];
     if (!fullName || fullName.length > 160) messages.push("họ tên phải từ 1 đến 160 ký tự");
-    if (code && !/^[\p{L}\p{N}_-]{1,50}$/u.test(code)) messages.push("mã học sinh chỉ gồm chữ, số, _ và -, tối đa 50 ký tự");
+    // Firestore giu rieng ID dang __x__.
+    if (code && (!/^[\p{L}\p{N}_-]{1,50}$/u.test(code) || /^__.*__$/.test(code))) messages.push("mã học sinh chỉ gồm chữ, số, _ và -, tối đa 50 ký tự, không có dạng __x__");
     if ((codeCounts.get(code) ?? 0) > 1) messages.push(`mã "${code}" bị lặp trong file`);
     if (nickname.length > 160) messages.push("tên gọi khác vượt 160 ký tự");
     if (staffNote.length > 2000) messages.push("ghi chú vượt 2.000 ký tự");

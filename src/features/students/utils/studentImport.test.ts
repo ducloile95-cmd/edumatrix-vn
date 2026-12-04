@@ -48,7 +48,7 @@ describe("parseStudentRows: fields", () => {
     expect(parse([{ name: "An", dob }]).rows).toEqual([]);
   });
 
-  test.each(["A/B", "A B", "..", "A".repeat(51)])("rejects code %s", (code) => {
+  test.each(["A/B", "A B", "..", "__x__", "A".repeat(51)])("rejects code %s", (code) => {
     expect(parse([{ name: "An", code }]).rows).toEqual([]);
   });
 

@@ -327,7 +327,17 @@ describe("importStudents", () => {
     expect(mocks.transactionSet).not.toHaveBeenCalled();
   });
 
-  test.each(["unavailable", "deadline-exceeded", "cancelled", "unknown"])("%s leaves the result unknown", async (code) => {
+  test("codes found only on Firebase's own retry leave the result unknown", async () => {
+    mocks.runTransaction.mockImplementation(async (_db, callback) => {
+      const transaction = { get: mocks.transactionGet, set: mocks.transactionSet, update: mocks.transactionUpdate };
+      await callback(transaction);
+      records["students/A"] = { studentCode: "A" };
+      return callback(transaction);
+    });
+    expect((await importStudents([importRow("A")]))[0].status).toBe("unknown");
+  });
+
+  test.each(["unavailable", "deadline-exceeded", "cancelled", "unknown", "internal"])("%s leaves the result unknown", async (code) => {
     mocks.runTransaction.mockRejectedValueOnce(Object.assign(new Error("net"), { code }));
     expect((await importStudents([importRow("A")]))[0].status).toBe("unknown");
   });
