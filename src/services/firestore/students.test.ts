@@ -15,13 +15,15 @@ vi.mock("firebase/firestore", () => ({
   documentId: vi.fn(() => "__name__"),
   getDoc: vi.fn(), getDocsFromServer: mocks.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
   runTransaction: mocks.runTransaction, serverTimestamp: vi.fn(() => "server-time"), startAfter: vi.fn(),
+  Timestamp: { fromDate: vi.fn((date: Date) => date.toISOString()) },
   updateDoc: vi.fn(), where: vi.fn(), writeBatch: vi.fn(),
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));
 vi.mock("@/services/firestore/authz", () => ({ getCurrentUserDoc: mocks.getCurrentUserDoc }));
 vi.mock("@/services/firestore/deletionDependencies", () => ({ assertDeletionAllowed: mocks.assertDeletionAllowed, assertStillDisposable: vi.fn() }));
 
-import { createStudentWithRelations, deleteStudent, listStudents, listStudentsByIds, setStudentStatus, updateStudentWithRelations } from "./students";
+import { createStudentWithRelations, deleteStudent, importStudents, listStudents, listStudentsByIds, setStudentStatus, updateStudentWithRelations } from "./students";
+import type { StudentImportRow } from "@/types/academic";
 
 function snapshot(id: string, data: Record<string, unknown> | null) {
   return { id, ref: { id, path: `documents/${id}` }, exists: () => data !== null, data: () => data };
@@ -268,5 +270,80 @@ describe("deleteStudent", () => {
     mocks.assertDeletionAllowed.mockRejectedValueOnce(new Error("DELETION_BLOCKED"));
     await expect(deleteStudent("HS001")).rejects.toThrow("DELETION_BLOCKED");
     expect(mocks.runTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("importStudents", () => {
+  const importRow = (code: string, extra: Partial<StudentImportRow> = {}): StudentImportRow => ({
+    row: 2, code, autoCode: false, fullName: code, nickname: "", dateOfBirth: "", classId: null, className: "",
+    joinedOn: "", status: "active", staffNote: "", confirmReason: null, ...extra,
+  });
+  let records: Record<string, Record<string, unknown>>;
+
+  beforeEach(() => {
+    records = { "classes/c1": { courseId: "course-1", teacherIds: ["t1"], status: "active" } };
+    mocks.getCurrentUserDoc.mockReset().mockResolvedValue({ uid: "admin-1", role: "admin" });
+    mocks.transactionSet.mockReset(); mocks.transactionUpdate.mockReset();
+    mocks.transactionGet.mockReset().mockImplementation(async (ref: { id: string; path: string }) => snapshot(ref.id, records[ref.path] ?? null));
+    mocks.runTransaction.mockReset().mockImplementation(async (_db, callback) => callback({
+      get: mocks.transactionGet, set: mocks.transactionSet, update: mocks.transactionUpdate,
+    }));
+  });
+
+  test("refuses non-admins, repeated codes and too many rows", async () => {
+    await expect(importStudents([importRow("A"), importRow("A")])).rejects.toThrow("IMPORT_DUPLICATE_CODE");
+    await expect(importStudents(Array.from({ length: 301 }, (_item, i) => importRow(`A${i}`)))).rejects.toThrow("IMPORT_TOO_MANY_STUDENTS");
+    mocks.getCurrentUserDoc.mockResolvedValue({ uid: "t1", role: "teacher" });
+    await expect(importStudents([importRow("A")])).rejects.toThrow("ADMIN_REQUIRED");
+    expect(mocks.runTransaction).not.toHaveBeenCalled();
+  });
+
+  test("splits by class and by ten", async () => {
+    const rows = [...Array.from({ length: 11 }, (_item, i) => importRow(`A${i}`, { classId: "c1" })), importRow("B")];
+    expect((await importStudents(rows)).every((item) => item.status === "saved")).toBe(true);
+    expect(mocks.runTransaction).toHaveBeenCalledTimes(3);
+    expect(mocks.transactionUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  test("writes student, enrollment and class without messenger events", async () => {
+    await importStudents([importRow("A", { classId: "c1", joinedOn: "2025-09-01" })]);
+    expect(mocks.transactionSet).toHaveBeenCalledTimes(2);
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "students/A" }), expect.objectContaining({
+      parentUids: [], currentClassIds: ["c1"], teacherIds: ["t1"], status: "active",
+    }));
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "enrollments/c1_A" }), expect.objectContaining({
+      joinedAt: "2025-08-31T17:00:00.000Z", version: 1,
+    }));
+  });
+
+  test("inactive students have no class", async () => {
+    await importStudents([importRow("A", { status: "inactive" })]);
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "inactive", currentClassIds: [], teacherIds: [] }));
+    expect(mocks.transactionUpdate).not.toHaveBeenCalled();
+  });
+
+  test("fails a group before writing when a code exists or the class closed, then continues", async () => {
+    records["students/A"] = { studentCode: "A" };
+    const outcomes = await importStudents([importRow("A"), importRow("B", { classId: "c1" })]);
+    expect(outcomes.map((item) => item.status)).toEqual(["failed", "saved"]);
+    records["classes/c1"].status = "completed";
+    mocks.transactionSet.mockReset();
+    expect((await importStudents([importRow("C", { classId: "c1" })]))[0].status).toBe("failed");
+    expect(mocks.transactionSet).not.toHaveBeenCalled();
+  });
+
+  test("codes found only on Firebase's own retry leave the result unknown", async () => {
+    mocks.runTransaction.mockImplementation(async (_db, callback) => {
+      const transaction = { get: mocks.transactionGet, set: mocks.transactionSet, update: mocks.transactionUpdate };
+      await callback(transaction);
+      records["students/A"] = { studentCode: "A" };
+      return callback(transaction);
+    });
+    expect((await importStudents([importRow("A")]))[0].status).toBe("unknown");
+  });
+
+  test.each(["unavailable", "deadline-exceeded", "cancelled", "unknown", "internal"])("%s leaves the result unknown", async (code) => {
+    mocks.runTransaction.mockRejectedValueOnce(Object.assign(new Error("net"), { code }));
+    expect((await importStudents([importRow("A")]))[0].status).toBe("unknown");
   });
 });

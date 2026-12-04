@@ -175,7 +175,7 @@ function ChildRow({
             <div key={student.id} className="flex flex-wrap items-center gap-2 rounded-input border border-neutral-200 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm text-neutral-900">{studentLabel(student)}</p>
-                <p className="text-xs text-neutral-500">{student.id} · sinh {student.dateOfBirth}</p>
+                <p className="text-xs text-neutral-500">{student.id} · sinh {student.dateOfBirth || "Chưa cập nhật"}</p>
               </div>
               <div className="flex flex-wrap gap-1">
                 {reasons.map((text) => (

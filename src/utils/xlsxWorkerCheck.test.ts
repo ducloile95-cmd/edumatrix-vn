@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { needsUnzipWorker } from "@/features/lesson-plans/utils/xlsxWorkerCheck";
+import { needsUnzipWorker } from "@/utils/xlsxWorkerCheck";
 
 const xml = (bytes: number) => strToU8(`<x>${"a".repeat(bytes)}</x>`);
 

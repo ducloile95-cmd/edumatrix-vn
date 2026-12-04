@@ -107,6 +107,23 @@ export interface StudentDoc {
   updatedAt: Timestamp;
 }
 
+export interface StudentImportRow {
+  row: number;
+  code: string;
+  autoCode: boolean;
+  fullName: string;
+  nickname: string;
+  dateOfBirth: string;
+  classId: string | null;
+  className: string;
+  /** "YYYY-MM-DD"; rong = thoi diem may chu. */
+  joinedOn: string;
+  status: StudentStatus;
+  staffNote: string;
+  /** Khac null = Admin phai tich chon truoc khi nhap. */
+  confirmReason: string | null;
+}
+
 export type SessionStatus = "scheduled" | "rescheduled" | "cancelled" | "completed";
 
 export interface SessionDoc {

@@ -6,11 +6,11 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { useToast } from "@/components/feedback/toastContext";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { parseStandardLessonRows, type SheetCell, type StandardLessonImportResult } from "@/features/lesson-plans/utils/standardLessonImport";
+import { parseStandardLessonRows, type StandardLessonImportResult } from "@/features/lesson-plans/utils/standardLessonImport";
 import { importStandardLessons, listAllStandardLessons } from "@/services/firestore/standardLessons";
 import { listSubjects } from "@/services/firestore/subjects";
+import { readXlsxSheet } from "@/utils/readXlsxSheet";
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const TOO_BIG_TO_READ = "File quá lớn để đọc trên trình duyệt. Hãy chia thành nhiều file nhỏ hơn (khoảng 100 bài mỗi file) rồi nhập lần lượt.";
 
 export function StandardLessonImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -36,21 +36,12 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
     setResult(null);
     setFileError(null);
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".xlsx")) return setFileError("Chỉ nhận file .xlsx");
-    if (file.size > MAX_FILE_BYTES) return setFileError("File vượt quá 2 MB");
     setReading(true);
     try {
-      // Tai luoi. CSP chan blob: Worker (giu nguyen co chu dich) -> tu choi som file ma fflate se can worker.
-      const [{ readSheet }, { needsUnzipWorker }] = await Promise.all([
-        import("read-excel-file/universal"),
-        import("@/features/lesson-plans/utils/xlsxWorkerCheck"),
-      ]);
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (needsUnzipWorker(bytes)) return setFileError(TOO_BIG_TO_READ);
-      const rows = (await readSheet(bytes)) as unknown as SheetCell[][];
+      const rows = await readXlsxSheet(file, TOO_BIG_TO_READ);
       setResult(parseStandardLessonRows(rows, subjects, existing.data ?? []));
-    } catch {
-      setFileError("Không đọc được file Excel. Hãy dùng file mẫu và lưu ở định dạng .xlsx.");
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Không đọc được file Excel.");
     } finally {
       setReading(false);
     }
