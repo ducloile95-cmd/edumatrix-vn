@@ -223,6 +223,14 @@ service cloud.firestore {
         request.auth.uid in get(/databases/$(database)/documents/students/$(studentId)).data.teacherIds;
     }
 
+    // Hoc sinh moi tao trong cung lan ghi (giao vien them hoc sinh vao lop minh): exists() chi thay du lieu truoc lan ghi.
+    function isTeacherOfStudentCreatedNow(studentId) {
+      return isTeacher() &&
+        !exists(/databases/$(database)/documents/students/$(studentId)) &&
+        existsAfter(/databases/$(database)/documents/students/$(studentId)) &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/students/$(studentId)).data.teacherIds;
+    }
+
     function isTeacherEnrollmentClassUpdate() {
       let addedStudentIds = request.resource.data.studentIds.removeAll(resource.data.studentIds);
       return isTeacher() && request.auth.uid in resource.data.teacherIds &&
@@ -1850,7 +1858,8 @@ service cloud.firestore {
     match /messenger_delivery_events/{eventId} {
       allow read: if isAdmin() || isMissingDocProbe() || isAssignedTeacherForStudent(resource.data.studentId);
       allow update, delete: if false;
-      allow create: if (isAdmin() || isAssignedTeacherForStudent(request.resource.data.studentId)) &&
+      allow create: if (isAdmin() || isAssignedTeacherForStudent(request.resource.data.studentId) ||
+          isTeacherOfStudentCreatedNow(request.resource.data.studentId)) &&
         validMessengerDeliveryEvent(eventId, request.resource.data);
     }
 
