@@ -27,7 +27,7 @@ const STAFF_ROLES = ["admin", "teacher"];
 const KEEP = new Set(["settings", "messenger_private_config", "messenger_template_status"]);
 const FILTER_BY_ROLE = new Set(["users", "invites"]); // chi xoa doc role khong phai staff
 const DELETE = new Set([
-  "link_requests", "students", "subjects", "courses", "billing_items", "classes", "enrollments",
+  "link_requests", "students", "student_notes", "subjects", "courses", "billing_items", "classes", "enrollments",
   "lesson_plans", "lesson_plan_public", "lesson_plan_templates", "standard_lessons",
   "course_curricula", "course_curriculum_items", "sessions", "session_interactions", "session_student_reviews",
   "attendance", "attendance_summaries", "assignments", "assignment_summaries", "submissions",

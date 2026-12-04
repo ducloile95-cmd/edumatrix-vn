@@ -1233,7 +1233,8 @@ service cloud.firestore {
       allow read: if isAdmin() || isMissingDocProbe() || (
         isTeacher() && request.auth.uid in resource.data.teacherIds
       ) || ownsStudent(studentId);
-      allow create: if (
+      // Phu huynh doc duoc ca doc nay: ghi chu noi bo phai nam o student_notes.
+      allow create: if request.resource.data.get('staffNote', '') == '' && (
         isAdmin() ||
         (
           isTeacher() &&
@@ -1246,6 +1247,7 @@ service cloud.firestore {
         )
       ) && validStudentData(studentId, request.resource.data);
       allow update: if keepsImmutable(['studentCode', 'createdAt']) &&
+        (request.resource.data.get('staffNote', '') == '' || keepsImmutable(['staffNote'])) &&
         validStudentData(studentId, request.resource.data) &&
         (
           isAdmin() || (
@@ -1261,6 +1263,20 @@ service cloud.firestore {
             request.resource.data.parentUids == resource.data.parentUids
           )
         );
+      allow delete: if isAdmin();
+    }
+
+    // Ghi chu noi bo cua Admin/giao vien; phu huynh khong bao gio doc duoc.
+    match /student_notes/{studentId} {
+      allow read: if isAdmin() || isAssignedTeacherForStudent(studentId);
+      // getAfter: giao vien tao hoc sinh va ghi chu trong cung mot giao dich.
+      allow create, update: if existsAfter(/databases/$(database)/documents/students/$(studentId)) &&
+        (isAdmin() || (isTeacher() && request.auth.uid in
+          getAfter(/databases/$(database)/documents/students/$(studentId)).data.teacherIds)) &&
+        request.resource.data.keys().hasOnly(['staffNote', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['staffNote', 'updatedAt']) &&
+        request.resource.data.staffNote is string && request.resource.data.staffNote.size() <= 5000 &&
+        request.resource.data.updatedAt is timestamp;
       allow delete: if isAdmin();
     }
 

@@ -62,4 +62,18 @@ describe("approveLinkRequest", () => {
     }));
     expect(mocks.transactionSet).not.toHaveBeenCalled();
   });
+
+  test("keeps the request note out of the parent-readable student profile", async () => {
+    const withNote = { ...requestData, children: [{ fullName: "Student", dateOfBirth: "2015-01-01", note: "private" }] };
+    mocks.transactionGet
+      .mockResolvedValueOnce(snapshot("parent-1", withNote))
+      .mockResolvedValueOnce(snapshot("parent-1", null))
+      .mockResolvedValueOnce(snapshot("HS001", null));
+
+    await approveLinkRequest({ uid: "admin-1" } as never, withNote as never, [{ mode: "new", studentCode: "HS001" }]);
+
+    const written = Object.fromEntries(mocks.transactionSet.mock.calls.map(([ref, data]) => [ref.path, data]));
+    expect(written["students/HS001"]).not.toHaveProperty("staffNote");
+    expect(written["student_notes/HS001"]).toMatchObject({ staffNote: "private" });
+  });
 });

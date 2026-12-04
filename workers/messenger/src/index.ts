@@ -1106,9 +1106,10 @@ export function viewerDashboardQueries(classIds: string[], studentIds: string[],
 }
 
 /** Service account bo qua Rules: ap lai dung dieu kien viewer duoc doc (diem da cong bo, thong bao chua xu ly, khong lo ban cung lop). */
-export function viewerVisibleDashboard<T extends { classes: Record<string, unknown>[]; scores: Record<string, unknown>[]; announcements: Record<string, unknown>[] }>(parts: T): T {
+export function viewerVisibleDashboard<T extends { students: Record<string, unknown>[]; classes: Record<string, unknown>[]; scores: Record<string, unknown>[]; announcements: Record<string, unknown>[] }>(parts: T): T {
   return {
     ...parts,
+    students: parts.students.map(({ staffNote: _staffNote, ...student }) => student),
     classes: parts.classes.map((klass) => ({ ...klass, studentIds: [] })),
     scores: parts.scores.filter((score) => score.published !== false),
     announcements: parts.announcements.filter((announcement) => !announcement.resolvedAt),
@@ -1133,9 +1134,9 @@ async function runStructuredQuery(structuredQuery: Record<string, unknown>, toke
 async function materializeViewerDashboard(parentUid: string, token: string, env: Env): Promise<Record<string, unknown>> {
   const parent = await readDocument("users", parentUid, token, env);
   const studentIds = fieldStringArray(parent, "studentIds");
-  const students = (await Promise.all(studentIds.map((id) => readDocument("students", id, token, env))))
+  const studentRows = (await Promise.all(studentIds.map((id) => readDocument("students", id, token, env))))
     .filter(Boolean).map(decodeFirestoreDocument);
-  const classIds = [...new Set(students.flatMap((student) => valueStrings(student.currentClassIds)))];
+  const classIds = [...new Set(studentRows.flatMap((student) => valueStrings(student.currentClassIds)))];
   const classRows = (await Promise.all(classIds.map((id) => readDocument("classes", id, token, env))))
     .filter(Boolean).map(decodeFirestoreDocument);
   const courseIds = [...new Set(classRows.flatMap((klass) => typeof klass.courseId === "string" ? [klass.courseId] : []))];
@@ -1148,8 +1149,8 @@ async function materializeViewerDashboard(parentUid: string, token: string, env:
     run(plan.scores), run(plan.attendance), run(plan.invoices), run(plan.announcements),
   ]);
   const sessions = sessionRows.sort((a, b) => new Date(a.startAt as Date).getTime() - new Date(b.startAt as Date).getTime());
-  const visible = viewerVisibleDashboard({ classes: classRows, scores: scoreRows, announcements: announcementRows });
-  const { classes, scores, announcements } = visible;
+  const visible = viewerVisibleDashboard({ students: studentRows, classes: classRows, scores: scoreRows, announcements: announcementRows });
+  const { students, classes, scores, announcements } = visible;
   const submitted = new Set(submissions.flatMap((submission) => typeof submission.assignmentId === "string" ? [submission.assignmentId] : []));
   const dashboard = {
     studentIds, students, classes, courses, assignments, submissions, scores,

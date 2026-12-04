@@ -165,11 +165,13 @@ export async function approveLinkRequest(actor: User, request: LinkRequest, deci
           parentUids: [request.id],
           currentClassIds: [],
           teacherIds: [],
-          staffNote: child.note ?? "",
           status: "active",
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        if (child.note) {
+          transaction.set(doc(db, COLLECTIONS.STUDENT_NOTES, id), { staffNote: child.note, updatedAt: serverTimestamp() });
+        }
       }
     });
     transaction.update(requestRef, {

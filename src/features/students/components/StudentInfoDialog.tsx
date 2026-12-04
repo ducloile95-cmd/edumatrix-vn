@@ -5,7 +5,7 @@ import { Check, ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { DeletionPreflightPanel } from "@/components/feedback/DeletionPreflightPanel";
 import { useDeletionPreflight } from "@/hooks/useDeletionPreflight";
-import { deleteStudent, setStudentStatus, updateStudentWithRelations } from "@/services/firestore/students";
+import { deleteStudent, getStudentNote, setStudentStatus, updateStudentWithRelations } from "@/services/firestore/students";
 import { listUsersByIds, listUsersByRole, type ParentProfileInput } from "@/services/firestore/users";
 import { listClasses } from "@/services/firestore/classes";
 import { listCourses } from "@/services/firestore/courses";
@@ -58,7 +58,7 @@ export function StudentInfoDialog({ actorUid = "unknown", canManageLinks, canDel
     setParentAddress("");
     setParentPhone("");
     setParentFacebookUrl("");
-    setStaffNote(student.staffNote ?? "");
+    setStaffNote("");
     setStatusDraft(student.status);
     setFeedback(null);
     setActiveRelation(null);
@@ -73,6 +73,18 @@ export function StudentInfoDialog({ actorUid = "unknown", canManageLinks, canDel
     queryFn: () => listUsersByIds(student?.parentUids ?? []),
     enabled: open && !!student && student.parentUids.length > 0,
   });
+
+  const noteQuery = useQuery({
+    queryKey: ["student-note", student?.id],
+    queryFn: () => getStudentNote(student!),
+    enabled: open && !!student,
+    refetchOnWindowFocus: false,
+  });
+  const savedNote = noteQuery.data;
+
+  useEffect(() => {
+    if (open && savedNote !== undefined) setStaffNote(savedNote);
+  }, [open, savedNote, student]);
 
   const primaryParent = parentProfilesQuery.data?.[0] ?? null;
 
@@ -153,7 +165,7 @@ export function StudentInfoDialog({ actorUid = "unknown", canManageLinks, canDel
         fullName: fullName.trim(),
         nickname: nickname.trim(),
         dateOfBirth,
-        staffNote: staffNote.trim(),
+        ...(savedNote !== undefined && staffNote.trim() !== savedNote ? { staffNote: staffNote.trim() } : {}),
         ...(canManageLinks ? { classIds: selectedClassIds } : {}),
         ...(canManageLinks && email ? {
           parentEmail: email,
@@ -170,6 +182,7 @@ export function StudentInfoDialog({ actorUid = "unknown", canManageLinks, canDel
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["students"] });
       queryClient.invalidateQueries({ queryKey: ["classes"] });
+      if (student) queryClient.invalidateQueries({ queryKey: ["student-note", student.id] });
       queryClient.invalidateQueries({ queryKey: ["student-parent-profiles"] });
       queryClient.invalidateQueries({ queryKey: ["student-teacher-profiles"] });
       setFeedback({ tone: "success", message: "Cập nhật thông tin học sinh thành công." });
@@ -299,8 +312,9 @@ export function StudentInfoDialog({ actorUid = "unknown", canManageLinks, canDel
               <Panel title="Ghi chú giáo viên/Admin" meta="Nội bộ">
                 <div className="p-4">
                   <Field label="Nội dung ghi chú">
-                    <textarea aria-label="Ghi chú giáo viên/Admin" value={staffNote} onChange={(event) => setStaffNote(event.target.value)} placeholder="Tình hình học tập, trao đổi phụ huynh, lưu ý trong lớp..." className={`${INPUT_CLASS} min-h-[150px] resize-y py-3 leading-6`} />
+                    <textarea aria-label="Ghi chú giáo viên/Admin" disabled={savedNote === undefined} value={staffNote} onChange={(event) => setStaffNote(event.target.value)} placeholder="Tình hình học tập, trao đổi phụ huynh, lưu ý trong lớp..." className={`${INPUT_CLASS} min-h-[150px] resize-y py-3 leading-6`} />
                   </Field>
+                  {noteQuery.isError && <p role="alert" className="mt-2 text-sm font-medium text-danger-700">Không tải được ghi chú. Các thông tin khác vẫn lưu được.</p>}
                 </div>
               </Panel>
             </section>

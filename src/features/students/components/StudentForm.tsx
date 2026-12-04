@@ -63,7 +63,7 @@ export function StudentForm({ editingStudent, onDone }: StudentFormProps) {
         parentFacebookUrl: "",
         parentName: "",
         parentPhone: "",
-        staffNote: editingStudent.staffNote ?? "",
+        staffNote: "",
         studentCode: editingStudent.studentCode,
       });
     } else {
@@ -90,7 +90,6 @@ export function StudentForm({ editingStudent, onDone }: StudentFormProps) {
           dateOfBirth: values.dateOfBirth,
           fullName: values.fullName,
           nickname: values.nickname ?? "",
-          staffNote: values.staffNote ?? "",
         });
         return;
       }
@@ -155,7 +154,7 @@ export function StudentForm({ editingStudent, onDone }: StudentFormProps) {
           <Field error={errors.dateOfBirth?.message} label="Ngày sinh" required>
             <input type="date" className={inputClass} {...register("dateOfBirth")} />
           </Field>
-          <div className="sm:col-span-2">
+          {!isEditing && <div className="sm:col-span-2">
             <Field error={errors.staffNote?.message} label="Ghi chú giáo viên/Admin">
               <textarea
                 placeholder="Ghi chú nội bộ về tình hình học tập, trao đổi phụ huynh, lưu ý trong lớp..."
@@ -163,7 +162,7 @@ export function StudentForm({ editingStudent, onDone }: StudentFormProps) {
                 {...register("staffNote")}
               />
             </Field>
-          </div>
+          </div>}
         </div>
       </section>
 

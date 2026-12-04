@@ -10,6 +10,7 @@ vi.mock("firebase/firestore", () => ({
   arrayRemove: vi.fn((value) => ({ remove: value })),
   arrayUnion: vi.fn((value) => ({ union: value })),
   collection: vi.fn((_db, name: string) => name),
+  deleteField: vi.fn(() => "delete-field"),
   doc: vi.fn((_db, name: string, id: string) => ({ id, path: `${name}/${id}` })),
   documentId: vi.fn(() => "__name__"),
   getDoc: vi.fn(), getDocsFromServer: mocks.getDocs, limit: vi.fn(), orderBy: vi.fn(), query: vi.fn(),
@@ -53,11 +54,13 @@ describe("createStudentWithRelations", () => {
       .mockResolvedValueOnce(snapshot("class-1", { courseId: "course-1", teacherIds: ["teacher-1"], status: "active" }))
       .mockResolvedValueOnce(snapshot("parent-1", { email: "parent@example.com", role: "viewer", status: "active" }));
     await createStudentWithRelations({ studentCode: "hs001", fullName: "Student", dateOfBirth: "2015-01-01", classId: "class-1", parentEmail: "PARENT@example.com", staffNote: "note" });
-    expect(mocks.transactionSet).toHaveBeenCalledTimes(3);
+    expect(mocks.transactionSet).toHaveBeenCalledTimes(4);
     expect(mocks.transactionUpdate).toHaveBeenCalledTimes(2);
     expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }), expect.objectContaining({
-      parentUids: ["parent-1"], currentClassIds: ["class-1"], teacherIds: ["teacher-1"], staffNote: "note",
+      parentUids: ["parent-1"], currentClassIds: ["class-1"], teacherIds: ["teacher-1"],
     }));
+    expect(mocks.transactionSet).not.toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }), expect.objectContaining({ staffNote: "note" }));
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "student_notes/HS001" }), expect.objectContaining({ staffNote: "note" }));
     expect(mocks.transactionSet).toHaveBeenCalledWith(
       expect.objectContaining({ path: expect.stringContaining("messenger_delivery_events/enrollment_completed:class-1_HS001:v1") }),
       expect.objectContaining({ eventType: "enrollment_completed", entityId: "class-1_HS001", studentId: "HS001" }),
@@ -125,8 +128,9 @@ describe("updateStudentWithRelations", () => {
 
     expect(mocks.transactionUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ path: "students/HS001" }),
-      expect.objectContaining({ currentClassIds: ["class-2"], teacherIds: ["teacher-2"], fullName: "Updated" }),
+      expect.objectContaining({ currentClassIds: ["class-2"], teacherIds: ["teacher-2"], fullName: "Updated", staffNote: "delete-field" }),
     );
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "student_notes/HS001" }), expect.objectContaining({ staffNote: "note" }));
     expect(mocks.transactionUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ path: "classes/class-1" }),
       expect.objectContaining({ studentIds: { remove: "HS001" } }),
@@ -219,6 +223,7 @@ describe("deleteStudent", () => {
 
     expect(mocks.transactionUpdate).not.toHaveBeenCalled();
     expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "students/HS001" }));
+    expect(mocks.transactionDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "student_notes/HS001" }));
   });
 
   test("deletes ended enrollments with the student", async () => {

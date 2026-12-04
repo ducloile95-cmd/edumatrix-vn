@@ -361,10 +361,12 @@ test("viewer dashboard queries are bounded and ordered like the client",()=>{
 
 test("viewer dashboard hides unpublished scores, resolved announcements and classmates",()=>{
   const visible=viewerVisibleDashboard({
+    students:[{id:"s1",fullName:"A",staffNote:"noi bo"}],
     classes:[{id:"c1",name:"A1",studentIds:["s1","other-child"]}],
     scores:[{id:"x",published:true},{id:"y",published:false},{id:"z"}],
     announcements:[{id:"a"},{id:"b",resolvedAt:new Date()}],
   });
+  expect(visible.students).toEqual([{id:"s1",fullName:"A"}]);
   expect(visible.classes).toEqual([{id:"c1",name:"A1",studentIds:[]}]);
   expect(visible.scores.map((item)=>item.id)).toEqual(["x","z"]);
   expect(visible.announcements.map((item)=>item.id)).toEqual(["a"]);

@@ -8,6 +8,7 @@ import type { StudentDoc } from "@/types/academic";
 
 const serviceMocks = vi.hoisted(() => ({
   deleteStudent: vi.fn(),
+  getStudentNote: vi.fn(),
   linkParentToStudent: vi.fn(),
   listClasses: vi.fn(),
   listCourses: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/services/firestore/classes", () => ({ listClasses: serviceMocks.listC
 vi.mock("@/services/firestore/courses", () => ({ listCourses: serviceMocks.listCourses }));
 vi.mock("@/services/firestore/students", () => ({
   deleteStudent: serviceMocks.deleteStudent,
+  getStudentNote: serviceMocks.getStudentNote,
   setStudentStatus: serviceMocks.setStudentStatus,
   updateStudentWithRelations: serviceMocks.updateStudentWithRelations,
 }));
@@ -42,7 +44,6 @@ const student = {
   fullName: "Nguyễn Minh An",
   nickname: "Bin",
   parentUids: [],
-  staffNote: "Học tốt",
   status: "active" as const,
   studentCode: "HS001",
   teacherIds: ["teacher-1"],
@@ -65,6 +66,7 @@ beforeEach(() => {
     { uid: "teacher-2", displayName: "Thầy Bình" },
   ]);
   serviceMocks.inspectDeletionDependencies.mockResolvedValue({ allowed: true, total: 0, blockers: [], cleanup: [] });
+  serviceMocks.getStudentNote.mockResolvedValue("Học tốt");
   serviceMocks.deleteStudent.mockResolvedValue(undefined);
   serviceMocks.updateStudentWithRelations.mockResolvedValue(undefined);
 });
@@ -94,6 +96,29 @@ describe("StudentInfoDialog", () => {
     expect(serviceMocks.updateStudentWithRelations).toHaveBeenCalledWith("student-1", expect.objectContaining({
       nickname: "Bin",
     }));
+  });
+
+  test("loads the private note, and only sends it when it changed", async () => {
+    renderWithQueryClient(<StudentInfoDialog canManageLinks open student={student} onClose={vi.fn()} />);
+    const note = await screen.findByDisplayValue("Học tốt") as HTMLTextAreaElement;
+    fireEvent.submit(note.form!);
+    await waitFor(() => expect(serviceMocks.updateStudentWithRelations).toHaveBeenCalledTimes(1));
+    expect(serviceMocks.updateStudentWithRelations.mock.calls[0][1]).not.toHaveProperty("staffNote");
+
+    fireEvent.change(note, { target: { value: "Cần kèm thêm" } });
+    fireEvent.submit(note.form!);
+    await waitFor(() => expect(serviceMocks.updateStudentWithRelations).toHaveBeenLastCalledWith("student-1", expect.objectContaining({ staffNote: "Cần kèm thêm" })));
+  });
+
+  test("never overwrites a note that failed to load", async () => {
+    serviceMocks.getStudentNote.mockRejectedValue(new Error("denied"));
+    renderWithQueryClient(<StudentInfoDialog canManageLinks open student={student} onClose={vi.fn()} />);
+    const note = screen.getByLabelText("Ghi chú giáo viên/Admin") as HTMLTextAreaElement;
+    await screen.findByText(/Không tải được ghi chú/);
+    expect(note.disabled).toBe(true);
+    fireEvent.submit(note.form!);
+    await waitFor(() => expect(serviceMocks.updateStudentWithRelations).toHaveBeenCalled());
+    expect(serviceMocks.updateStudentWithRelations.mock.calls[0][1]).not.toHaveProperty("staffNote");
   });
 
   test("does not sync enrollments when only student information changes", async () => {

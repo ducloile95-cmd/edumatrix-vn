@@ -7,6 +7,7 @@ export const COLLECTIONS = {
   INVITES: "invites",
   LINK_REQUESTS: "link_requests",
   STUDENTS: "students",
+  STUDENT_NOTES: "student_notes",
   SUBJECTS: "subjects",
   COURSES: "courses",
   CLASSES: "classes",

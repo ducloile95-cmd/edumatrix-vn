@@ -100,7 +100,7 @@ export interface StudentDoc {
   parentUids: string[];
   currentClassIds: string[];
   teacherIds: string[];
-  /** Ghi chu noi bo cua Admin/Giao vien ve hoc sinh. */
+  /** Ghi chu cu, chi doc khi chua chuyen sang student_notes: phu huynh doc duoc doc nay, khong ghi moi vao day. */
   staffNote?: string;
   status: StudentStatus;
   createdAt: Timestamp;

@@ -2,6 +2,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  deleteField,
   doc,
   documentId,
   getDoc,
@@ -49,11 +50,11 @@ export interface UpdateStudentInput {
   fullName: string;
   nickname?: string;
   dateOfBirth: string;
-  staffNote?: string;
 }
 
 export interface UpdateStudentWithRelationsInput extends UpdateStudentInput {
   actorUid: string;
+  staffNote?: string;
   classIds?: string[];
   parentEmail?: string;
   primaryParentUid?: string;
@@ -106,11 +107,13 @@ export async function createStudentWithRelations(input: CreateStudentWithRelatio
       parentUids: parentRef ? [parentRef.id] : [],
       currentClassIds: classRef ? [classRef.id] : [],
       teacherIds: klass?.teacherIds ?? (actor.role === "teacher" ? [actor.uid] : []),
-      staffNote: input.staffNote ?? "",
       status: "active",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (input.staffNote) {
+      transaction.set(doc(db, COLLECTIONS.STUDENT_NOTES, id), { staffNote: input.staffNote, updatedAt: serverTimestamp() });
+    }
     if (classRef && klass) {
       const enrollmentDocumentId = `${classRef.id}_${id}`;
       transaction.set(doc(db, COLLECTIONS.ENROLLMENTS, enrollmentDocumentId), {
@@ -152,7 +155,6 @@ export async function updateStudent(studentDocId: string, input: UpdateStudentIn
     fullName: input.fullName,
     dateOfBirth: input.dateOfBirth,
     ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
-    ...(input.staffNote !== undefined ? { staffNote: input.staffNote } : {}),
     updatedAt: serverTimestamp(),
   });
 }
@@ -298,11 +300,14 @@ export async function updateStudentWithRelations(
       fullName: input.fullName,
       dateOfBirth: input.dateOfBirth,
       ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
-      ...(input.staffNote !== undefined ? { staffNote: input.staffNote } : {}),
+      ...(input.staffNote !== undefined ? { staffNote: deleteField() } : {}),
       ...(input.classIds !== undefined ? { currentClassIds: existingNextClassIds, teacherIds } : {}),
       ...(nextParentRef ? { parentUids } : {}),
       updatedAt: serverTimestamp(),
     });
+    if (input.staffNote !== undefined) {
+      transaction.set(doc(db, COLLECTIONS.STUDENT_NOTES, studentDocId), { staffNote: input.staffNote, updatedAt: serverTimestamp() });
+    }
   });
 }
 
@@ -361,6 +366,7 @@ export async function deleteStudent(studentDocId: string): Promise<void> {
     });
     linkedInvites.docs.forEach((invite) => transaction.update(invite.ref, { studentIds: arrayRemove(studentDocId) }));
     cleanupRefs.forEach((ref) => transaction.delete(ref));
+    transaction.delete(doc(db, COLLECTIONS.STUDENT_NOTES, studentDocId));
     transaction.delete(studentRef);
   });
 }
@@ -423,6 +429,12 @@ export async function getStudent(studentId: string): Promise<(StudentDoc & { id:
     id: snapshot.id,
     ...decodeStudentDoc(snapshot.data(), `${COLLECTIONS.STUDENTS}/${snapshot.id}`),
   } : null;
+}
+
+/** Ghi chu noi bo (chi Admin/giao vien phu trach doc duoc); ho so chua chuyen doi thi lay tu truong cu. */
+export async function getStudentNote(student: StudentDoc & { id: string }): Promise<string> {
+  const snapshot = await getDoc(doc(db, COLLECTIONS.STUDENT_NOTES, student.id));
+  return snapshot.exists() ? String(snapshot.data().staffNote ?? "") : student.staffNote ?? "";
 }
 
 export type LinkParentFailureReason = "not_found" | "not_viewer" | "error";
