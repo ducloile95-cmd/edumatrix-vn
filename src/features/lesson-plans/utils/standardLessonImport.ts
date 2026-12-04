@@ -1,5 +1,6 @@
 import { MAX_IMPORT_LESSONS } from "@/constants/standardLessonImport";
 import type { StandardLessonDoc, StandardLessonInput, SubjectDoc } from "@/types/academic";
+import { compareStandardLessons, hasSequenceConflict, programKey } from "@/utils/standardLessonOrder";
 import type { SheetCell } from "@/utils/readXlsxSheet";
 
 export { MAX_IMPORT_LESSONS };
@@ -15,6 +16,7 @@ export interface StandardLessonImportResult {
 const COLUMNS = {
   lessonNo: "STT bài",
   subjectCode: "Mã môn",
+  programName: "Bộ giáo án",
   title: "Tên bài",
   duration: "Thời lượng (phút)",
   knowledge: "Mục tiêu kiến thức",
@@ -54,6 +56,8 @@ function integer(cell: SheetCell): number | null {
 interface LessonGroup {
   row: number;
   lessonNo: string;
+  subjectKey: string;
+  program: string;
   cells: SheetCell[];
   activities: StandardLessonInput["activities"];
   errors: ImportIssue[];
@@ -62,7 +66,7 @@ interface LessonGroup {
 export function parseStandardLessonRows(
   rows: SheetCell[][],
   subjects: Array<Pick<SubjectDoc, "code" | "status"> & { id: string }>,
-  existing: Array<Pick<StandardLessonDoc, "title" | "subjectId">>,
+  existing: Array<Pick<StandardLessonDoc, "title" | "subjectId" | "programName" | "sequenceNumber"> & { approvalStatus?: StandardLessonDoc["approvalStatus"] }>,
 ): StandardLessonImportResult {
   const result: StandardLessonImportResult = { lessons: [], errors: [], warnings: [], duplicates: [] };
   if (rows.length === 0) {
@@ -89,11 +93,16 @@ export function parseStandardLessonRows(
     const rowNumber = index + 2;
     if (cells.every((cell) => text(cell) === "")) continue;
     const lessonNo = text(cellOf(cells, "lessonNo"));
-    // STT keo xuong moi dong hoat dong (fill-down) = van la bai dang xet, khong mo bai moi.
-    if (lessonNo && lessonNo !== current?.lessonNo) {
-      current = { row: rowNumber, lessonNo, cells, activities: [], errors: [] };
-      if (seenLessonNos.has(lessonNo)) current.errors.push({ row: rowNumber, message: `Dòng ${rowNumber}: STT bài "${lessonNo}" bị trùng` });
-      seenLessonNos.add(lessonNo);
+    const subjectKey = normalize(text(cellOf(cells, "subjectCode")));
+    const program = text(cellOf(cells, "programName")).normalize("NFC").replace(/\s+/g, " ");
+    // Dong keo xuong: cung STT, mon va bo trong hoac giong -> van la bai dang xet.
+    const sameLesson = current !== null && lessonNo === current.lessonNo && (!subjectKey || subjectKey === current.subjectKey)
+      && (!program || programKey(program) === programKey(current.program));
+    if (lessonNo && !sameLesson) {
+      current = { row: rowNumber, lessonNo, subjectKey, program, cells, activities: [], errors: [] };
+      const numberKey = `${subjectKey}::${programKey(program)}::${integer(lessonNo) ?? lessonNo}`;
+      if (seenLessonNos.has(numberKey)) current.errors.push({ row: rowNumber, message: `Dòng ${rowNumber}: STT bài "${lessonNo}" bị trùng` });
+      seenLessonNos.add(numberKey);
       groups.push(current);
     }
     if (!current) {
@@ -127,6 +136,8 @@ export function parseStandardLessonRows(
   const subjectByCode = new Map(subjects.filter((subject) => subject.status === "active").map((subject) => [normalize(subject.code), subject.id]));
   const seenKeys = new Set(existing.map((lesson) => `${lesson.subjectId}::${normalize(lesson.title)}`));
 
+  const existingForSequence = existing.map((lesson, index) => ({ ...lesson, id: String(index), approvalStatus: lesson.approvalStatus ?? ("draft" as const) }));
+
   for (const group of groups) {
     const { row, cells } = group;
     const subjectCode = text(cellOf(cells, "subjectCode"));
@@ -135,6 +146,12 @@ export function parseStandardLessonRows(
     const duration = integer(cellOf(cells, "duration"));
     const homework = text(cellOf(cells, "homework"));
     const errors = [...group.errors];
+    const { program } = group;
+    const sequenceNumber = integer(group.lessonNo);
+    if (program.length > 80) errors.push({ row, message: `Dòng ${row}: bộ giáo án tối đa 80 ký tự` });
+    if (program && (sequenceNumber === null || sequenceNumber < 1 || sequenceNumber > 999)) {
+      errors.push({ row, message: `Dòng ${row}: STT bài phải là số nguyên từ 1 đến 999` });
+    }
     if (!subjectId) errors.unshift({ row, message: `Dòng ${row}: mã môn "${subjectCode}" không tồn tại hoặc đã lưu trữ` });
     if (title.length < 1 || title.length > 160) errors.push({ row, message: `Dòng ${row}: tên bài phải từ 1 đến 160 ký tự` });
     if (duration === null || duration < 1 || duration > 600) errors.push({ row, message: `Dòng ${row}: thời lượng phải là số nguyên từ 1 đến 600` });
@@ -151,6 +168,12 @@ export function parseStandardLessonRows(
     }
     seenKeys.add(key);
 
+    const programFields = program && sequenceNumber !== null ? { programName: program, sequenceNumber } : {};
+    if (hasSequenceConflict(existingForSequence, { subjectId, ...programFields })) {
+      result.errors.push({ row, message: `Dòng ${row}: STT ${sequenceNumber} của bộ "${program}" đã có trong thư viện` });
+      continue;
+    }
+
     const totalMinutes = group.activities.reduce((sum, activity) => sum + activity.durationMinutes, 0);
     if (totalMinutes !== duration) {
       result.warnings.push({ row, message: `Dòng ${row}: tổng phút hoạt động (${totalMinutes}) khác thời lượng bài (${duration})` });
@@ -161,6 +184,7 @@ export function parseStandardLessonRows(
       input: {
         title,
         subjectId,
+        ...programFields,
         durationMinutes: duration,
         objectives: {
           knowledge: text(cellOf(cells, "knowledge")),
@@ -176,5 +200,8 @@ export function parseStandardLessonRows(
       },
     });
   }
+  const codeById = new Map(subjects.map((subject) => [subject.id, subject.code]));
+  const compare = compareStandardLessons((id) => codeById.get(id) ?? id);
+  result.lessons.sort((a, b) => compare(a.input, b.input));
   return result;
 }

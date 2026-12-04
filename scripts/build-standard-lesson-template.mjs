@@ -5,16 +5,16 @@ import path from "node:path";
 import { strToU8, zipSync } from "fflate";
 
 const HEADERS = [
-  "STT bài", "Mã môn", "Tên bài", "Thời lượng (phút)",
+  "STT bài", "Mã môn", "Bộ giáo án", "Tên bài", "Thời lượng (phút)",
   "Mục tiêu kiến thức", "Mục tiêu kỹ năng", "Mục tiêu thái độ",
   "Chuẩn bị GV", "Chuẩn bị HS", "Bài tập về nhà",
   "Tên hoạt động", "Phút hoạt động", "Nội dung", "Kết quả mong đợi",
 ];
 const EXAMPLE = [
   HEADERS,
-  [1, "TOAN", "Phân số", 90, "Hiểu khái niệm phân số", "Đọc, viết phân số", "Hứng thú học", "Bảng phụ, hình tròn chia phần", "Vở, bút màu", "Bài 1-3 trang 12", "Khởi động", 10, "Trò chơi chia bánh", "HS nhận ra phần bằng nhau"],
-  [null, null, null, null, null, null, null, null, null, null, "Hình thành kiến thức", 50, "Giới thiệu tử số, mẫu số", "HS đọc, viết được phân số"],
-  [null, null, null, null, null, null, null, null, null, null, "Luyện tập", 30, "Bài tập 1-5", "HS làm đúng 4/5 bài"],
+  [1, "TOAN", "Toán - Hệ A", "Phân số", 90, "Hiểu khái niệm phân số", "Đọc, viết phân số", "Hứng thú học", "Bảng phụ, hình tròn chia phần", "Vở, bút màu", "Bài 1-3 trang 12", "Khởi động", 10, "Trò chơi chia bánh", "HS nhận ra phần bằng nhau"],
+  [null, null, null, null, null, null, null, null, null, null, null, "Hình thành kiến thức", 50, "Giới thiệu tử số, mẫu số", "HS đọc, viết được phân số"],
+  [null, null, null, null, null, null, null, null, null, null, null, "Luyện tập", 30, "Bài tập 1-5", "HS làm đúng 4/5 bài"],
 ];
 
 const escapeXml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

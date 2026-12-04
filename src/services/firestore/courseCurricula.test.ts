@@ -88,6 +88,17 @@ describe("course curriculum transactions", () => {
     expect(harness.getDocs).not.toHaveBeenCalled();
   });
 
+  test("a new draft drops lessons that are no longer approved and keeps the others", async () => {
+    for (const [status, expected] of [["paused", null], ["approved", "lesson-1"]] as const) {
+      harness.documents.clear();
+      harness.documents.set("courses/course-1", { totalSessions: 1, subjectIds: ["subject-1"], curriculumVersionCounter: 1 });
+      harness.documents.set("course_curriculum_items/course-1_v1_s001", item(1));
+      harness.documents.set("standard_lessons/lesson-1", { approvalStatus: status, subjectId: "subject-1" });
+      await createCourseCurriculumDraft("course-1", "New", "admin-1");
+      expect(harness.documents.get("course_curriculum_items/course-1_v2_s001")?.standardLessonId).toBe(expected);
+    }
+  });
+
   test("does not overwrite a legacy curriculum when the counter is stale", async () => {
     harness.documents.set("course_curricula/course-1_v1", curriculum(1));
 

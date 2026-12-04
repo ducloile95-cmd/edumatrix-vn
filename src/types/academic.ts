@@ -207,7 +207,7 @@ export interface LessonPlanTemplateDoc {
   updatedAt: Timestamp;
 }
 
-export type StandardLessonApprovalStatus = "draft" | "pending" | "approved" | "archived";
+export type StandardLessonApprovalStatus = "draft" | "pending" | "approved" | "paused" | "archived";
 
 export interface StandardLessonDoc {
   title: string;
@@ -217,7 +217,11 @@ export interface StandardLessonDoc {
   preparation: LessonPlanPreparation;
   activities: LessonPlanActivity[];
   homework: string;
+  programName?: string;
+  sequenceNumber?: number;
   approvalStatus: StandardLessonApprovalStatus;
+  /** Tung duoc duyet: khong bao gio xoa duoc nua. */
+  everApproved?: true;
   revision: number;
   createdBy: string;
   createdAt: Timestamp;
@@ -225,7 +229,7 @@ export interface StandardLessonDoc {
 }
 
 /** Du lieu bai chuan do nguoi dung nhap; cac truong con lai do service gan khi ghi. */
-export type StandardLessonInput = Omit<StandardLessonDoc, "approvalStatus" | "revision" | "createdBy" | "createdAt" | "updatedAt">;
+export type StandardLessonInput = Omit<StandardLessonDoc, "approvalStatus" | "everApproved" | "revision" | "createdBy" | "createdAt" | "updatedAt">;
 
 export type CourseCurriculumStatus = "draft" | "published" | "superseded" | "archived";
 

@@ -14,7 +14,10 @@ import { readXlsxSheet } from "@/utils/readXlsxSheet";
 const TOO_BIG_TO_READ = "File quá lớn để đọc trên trình duyệt. Hãy chia thành nhiều file nhỏ hơn (khoảng 100 bài mỗi file) rồi nhập lần lượt.";
 
 export function StandardLessonImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { firebaseUser } = useAuth();
+  const { firebaseUser, userDoc } = useAuth();
+  const isAdmin = userDoc?.role === "admin";
+  const [approveNow, setApproveNow] = useState(true);
+  const approve = isAdmin && approveNow;
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [fileError, setFileError] = useState<string | null>(null);
@@ -22,7 +25,7 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
   const [reading, setReading] = useState(false);
 
   const { data: subjects = [], isError: subjectsError, refetch: refetchSubjects } = useQuery({ queryKey: ["subjects"], queryFn: listSubjects, enabled: open });
-  const existing = useQuery({ queryKey: ["standard-lessons", "all-for-import"], queryFn: () => listAllStandardLessons(), enabled: open });
+  const existing = useQuery({ queryKey: ["standard-lessons", "all"], queryFn: () => listAllStandardLessons(), enabled: open });
 
   function close() {
     setResult(null);
@@ -39,7 +42,10 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
     setReading(true);
     try {
       const rows = await readXlsxSheet(file, TOO_BIG_TO_READ);
-      setResult(parseStandardLessonRows(rows, subjects, existing.data ?? []));
+      // Doc lai tu may chu: danh sach luu tam co the thieu bai vua nhap o noi khac.
+      const library = await existing.refetch();
+      if (!library.isSuccess) throw new Error("Không tải được thư viện bài để kiểm tra trùng. Hãy thử lại.");
+      setResult(parseStandardLessonRows(rows, subjects, library.data));
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Không đọc được file Excel.");
     } finally {
@@ -48,14 +54,17 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
   }
 
   const importMutation = useMutation({
-    mutationFn: () => importStandardLessons((result?.lessons ?? []).map((lesson) => lesson.input), firebaseUser?.uid ?? ""),
+    mutationFn: () => importStandardLessons((result?.lessons ?? []).map((lesson) => lesson.input), firebaseUser?.uid ?? "", approve),
     onSuccess: (count) => {
       void queryClient.invalidateQueries({ queryKey: ["standard-lessons"] });
-      showToast({ title: `Đã nhập ${count} bài chuẩn`, description: "Các bài ở trạng thái nháp — gửi duyệt để dùng trong khung chương trình.", tone: "success" });
+      showToast({ title: `Đã nhập ${count} bài chuẩn`, description: approve ? "Các bài đã được duyệt, dùng được ngay." : "Các bài ở trạng thái nháp. Gửi duyệt để dùng trong khung chương trình.", tone: "success" });
       close();
     },
     onError: (error) => {
-      showToast({ title: "Nhập thất bại, chưa có bài nào được ghi", description: error instanceof Error ? error.message : String(error), tone: "error" });
+      // May chu co the da ghi nhung mat phan hoi: bat chon lai file de kiem tra trung.
+      setResult(null);
+      void queryClient.invalidateQueries({ queryKey: ["standard-lessons"] });
+      showToast({ title: "Nhập chưa thành công. Hãy chọn lại file để kiểm tra", description: error instanceof Error ? error.message : String(error), tone: "error" });
     },
   });
 
@@ -91,13 +100,15 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
               <div className="max-h-64 overflow-auto rounded-card border border-neutral-200">
                 <table className="w-full text-left text-sm">
                   <thead className="sticky top-0 bg-neutral-50 text-xs text-neutral-500">
-                    <tr><th className="px-3 py-2">Dòng</th><th className="px-3 py-2">Môn</th><th className="px-3 py-2">Tên bài</th><th className="px-3 py-2">Phút</th><th className="px-3 py-2">Hoạt động</th></tr>
+                    <tr><th className="px-3 py-2">Dòng</th><th className="px-3 py-2">Môn</th><th className="px-3 py-2">Bộ</th><th className="px-3 py-2">STT</th><th className="px-3 py-2">Tên bài</th><th className="px-3 py-2">Phút</th><th className="px-3 py-2">Hoạt động</th></tr>
                   </thead>
                   <tbody>
                     {result.lessons.map((lesson) => (
                       <tr key={lesson.row} className="border-t border-neutral-100">
                         <td className="px-3 py-1.5">{lesson.row}</td>
                         <td className="px-3 py-1.5">{lesson.subjectCode}</td>
+                        <td className="px-3 py-1.5">{lesson.input.programName ?? "—"}</td>
+                        <td className="px-3 py-1.5">{lesson.input.sequenceNumber ?? "—"}</td>
                         <td className="px-3 py-1.5">✓ {lesson.input.title}</td>
                         <td className="px-3 py-1.5">{lesson.input.durationMinutes}</td>
                         <td className="px-3 py-1.5">{lesson.input.activities.length}</td>
@@ -117,6 +128,21 @@ export function StandardLessonImportModal({ open, onClose }: { open: boolean; on
               </ul>
             ))}
           </>
+        )}
+
+        {isAdmin && lessonCount > 0 && (
+          <fieldset className="grid gap-2 sm:grid-cols-2">
+            <legend className="mb-1 text-sm font-semibold text-neutral-700">Sau khi nhập</legend>
+            {[
+              { value: true, label: "Duyệt luôn", hint: "Dùng được ngay, không cần gửi duyệt." },
+              { value: false, label: "Lưu nháp", hint: "Xem lại rồi duyệt sau." },
+            ].map((option) => (
+              <label key={option.label} className="flex min-h-touch cursor-pointer items-start gap-2 rounded-input border border-neutral-300 p-3 text-sm has-[:checked]:border-primary-500 has-[:checked]:bg-primary-50">
+                <input type="radio" name="import-status" className="mt-0.5" checked={approveNow === option.value} onChange={() => setApproveNow(option.value)} />
+                <span><strong>{option.label}</strong><span className="block text-xs text-neutral-500">{option.hint}</span></span>
+              </label>
+            ))}
+          </fieldset>
         )}
 
         <div className="flex justify-end gap-2 border-t border-neutral-200 pt-4">
