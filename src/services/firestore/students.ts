@@ -13,6 +13,7 @@ import {
   runTransaction,
   serverTimestamp,
   startAfter,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -25,7 +26,8 @@ import { db } from "@/services/firebase/firestoreClient";
 import { COLLECTIONS } from "@/constants/collections";
 import { getCurrentUserDoc, isAdminUser, isTeacherUser } from "@/services/firestore/authz";
 import { normalizeEmail } from "@/utils/email";
-import type { ClassDoc, StudentDoc, StudentStatus } from "@/types/academic";
+import { MAX_IMPORT_STUDENTS, STUDENT_IMPORT_GROUP_SIZE } from "@/constants/studentImport";
+import type { ClassDoc, StudentDoc, StudentImportRow, StudentStatus } from "@/types/academic";
 import type { UserDoc } from "@/types/user";
 import type { ParentProfileInput } from "@/services/firestore/users";
 import { decodeStudentDoc } from "@/services/firestore/decoders";
@@ -148,6 +150,101 @@ export async function createStudentWithRelations(input: CreateStudentWithRelatio
       });
     }
   });
+}
+
+export interface StudentImportOutcome {
+  row: number;
+  code: string;
+  status: "saved" | "failed" | "unknown";
+  message: string;
+}
+
+const IMPORT_ERRORS: Record<string, string> = {
+  CLASS_NOT_ACTIVE: "Lớp không còn hoạt động",
+  CLASS_NOT_FOUND: "Lớp không còn tồn tại",
+  "permission-denied": "Bị từ chối quyền, hoặc còn ghi danh cũ cùng mã và lớp",
+};
+/** Loi mang: may chu co the da ghi xong truoc khi mat ket noi. */
+const UNKNOWN_RESULT_CODES = ["unavailable", "deadline-exceeded", "cancelled", "unknown", "internal"];
+
+async function importStudentGroup(rows: StudentImportRow[]): Promise<void> {
+  let runs = 0;
+  await runTransaction(db, async (transaction) => {
+    runs += 1;
+    const classRef = rows[0].classId ? doc(db, COLLECTIONS.CLASSES, rows[0].classId) : null;
+    const studentRefs = rows.map((row) => doc(db, COLLECTIONS.STUDENTS, row.code));
+    const [classSnap, studentSnaps] = await Promise.all([
+      classRef ? transaction.get(classRef) : Promise.resolve(null),
+      Promise.all(studentRefs.map((ref) => transaction.get(ref))),
+    ]);
+    const taken = studentSnaps.find((snap) => snap.exists());
+    // Firebase tu chay lai khi mat phan hoi: lan truoc co the da luu chinh cac ma nay.
+    if (taken && runs > 1) throw new Error("IMPORT_RESULT_UNKNOWN");
+    if (taken) throw new Error(`Mã ${taken.id} vừa được dùng`);
+    const klass = classSnap?.exists() ? classSnap.data() as ClassDoc : null;
+    if (classRef && !klass) throw new Error("CLASS_NOT_FOUND");
+    if (klass && klass.status !== "active") throw new Error("CLASS_NOT_ACTIVE");
+
+    rows.forEach((row, index) => {
+      transaction.set(studentRefs[index], {
+        studentCode: row.code,
+        fullName: row.fullName,
+        nickname: row.nickname,
+        dateOfBirth: row.dateOfBirth,
+        parentUids: [],
+        currentClassIds: classRef ? [classRef.id] : [],
+        teacherIds: klass?.teacherIds ?? [],
+        staffNote: row.staffNote,
+        status: row.status,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (classRef && klass) {
+        transaction.set(doc(db, COLLECTIONS.ENROLLMENTS, `${classRef.id}_${row.code}`), {
+          classId: classRef.id,
+          courseId: klass.courseId,
+          studentId: row.code,
+          status: "active",
+          joinedAt: row.joinedOn ? Timestamp.fromDate(new Date(`${row.joinedOn}T00:00:00+07:00`)) : serverTimestamp(),
+          endedAt: null,
+          version: 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+    if (classRef) {
+      transaction.update(classRef, { studentIds: arrayUnion(...rows.map((row) => row.code)), updatedAt: serverTimestamp() });
+    }
+  });
+}
+
+/** Nhap du lieu cu: co y khong tao su kien Messenger. Moi nhom luu du ca hoac khong luu em nao. */
+export async function importStudents(rows: StudentImportRow[]): Promise<StudentImportOutcome[]> {
+  if (rows.length > MAX_IMPORT_STUDENTS) throw new Error("IMPORT_TOO_MANY_STUDENTS");
+  if (new Set(rows.map((row) => row.code)).size !== rows.length) throw new Error("IMPORT_DUPLICATE_CODE");
+  const actor = await getCurrentUserDoc();
+  if (actor?.role !== "admin") throw new Error("ADMIN_REQUIRED");
+
+  const byClass = new Map<string | null, StudentImportRow[]>();
+  rows.forEach((row) => byClass.set(row.classId, [...(byClass.get(row.classId) ?? []), row]));
+  const outcomes: StudentImportOutcome[] = [];
+  for (const classRows of byClass.values()) {
+    for (let offset = 0; offset < classRows.length; offset += STUDENT_IMPORT_GROUP_SIZE) {
+      const group = classRows.slice(offset, offset + STUDENT_IMPORT_GROUP_SIZE);
+      let status: StudentImportOutcome["status"] = "saved";
+      let message = "";
+      try {
+        await importStudentGroup(group);
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? "";
+        const raw = error instanceof Error ? error.message : String(error);
+        status = UNKNOWN_RESULT_CODES.includes(code) || raw === "IMPORT_RESULT_UNKNOWN" ? "unknown" : "failed";
+        message = status === "unknown" ? "Mất kết nối, có thể đã lưu" : IMPORT_ERRORS[code] ?? IMPORT_ERRORS[raw] ?? raw;
+      }
+      outcomes.push(...group.map(({ row, code }) => ({ row, code, status, message })));
+    }
+  }
+  return outcomes;
 }
 
 export async function updateStudent(studentDocId: string, input: UpdateStudentInput): Promise<void> {

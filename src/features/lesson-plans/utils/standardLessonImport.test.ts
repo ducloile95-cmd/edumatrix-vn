@@ -164,4 +164,47 @@ describe("parseStandardLessonRows", () => {
     expect(result.lessons).toEqual([]);
     expect(result.errors).toEqual([{ row: 0, message: `File có ${MAX_IMPORT_LESSONS + 1} bài, vượt giới hạn ${MAX_IMPORT_LESSONS} bài mỗi lần nhập` }]);
   });
+
+  test("stores program and sequence, sorted, with the same STT allowed in two programs", () => {
+    const named = (program: string, no: number, title: string) => lessonRow({ "Bộ giáo án": program, "STT bài": no, "Tên bài": title });
+    const result = parseStandardLessonRows([TEMPLATE_HEADERS, named("Hệ B", 1, "B1"), named("Hệ A", 10, "A10"), named("Hệ A", 2, "A2")], subjects, []);
+    expect(result.errors).toEqual([]);
+    expect(result.lessons.map((item) => [item.input.title, item.input.programName, item.input.sequenceNumber]))
+      .toEqual([["A2", "Hệ A", 2], ["A10", "Hệ A", 10], ["B1", "Hệ B", 1]]);
+  });
+
+  test("rejects a repeated STT even when the program name differs only by case", () => {
+    const result = parseStandardLessonRows([TEMPLATE_HEADERS, lessonRow({ "Bộ giáo án": "Hệ A" }),
+      lessonRow({ "Bộ giáo án": "Hệ A", "STT bài": 2, "Tên bài": "Hai" }), lessonRow({ "Bộ giáo án": "hệ  a", "Tên bài": "Khác" })], subjects, []);
+    expect(result.errors.map((error) => error.row)).toEqual([4]);
+  });
+
+  test("a blank program on fill-down rows stays in the same lesson", () => {
+    const result = parseStandardLessonRows([TEMPLATE_HEADERS, lessonRow({ "Bộ giáo án": "Hệ A" }),
+      row({ "STT bài": 1, "Tên hoạt động": "Bài mới", "Phút hoạt động": 50 })], subjects, []);
+    expect(result.lessons).toHaveLength(1);
+    expect(result.lessons[0].input.activities).toHaveLength(2);
+  });
+
+  test("STT must be 1-999 only when a program is given", () => {
+    const parse = (program: SheetCell, no: SheetCell) => parseStandardLessonRows([TEMPLATE_HEADERS, lessonRow({ "Bộ giáo án": program, "STT bài": no })], subjects, []);
+    expect(parse("Hệ A", 0).errors).toHaveLength(1);
+    expect(parse("Hệ A", "1a").errors).toHaveLength(1);
+    expect(parse("x".repeat(81), 1).errors).toHaveLength(1);
+    expect(parse(null, "1a").lessons[0].input).not.toHaveProperty("sequenceNumber");
+  });
+
+  test("re-importing is a duplicate; a new title on a used STT is an error; an archived STT is free", () => {
+    const existing = { title: "Phân số", subjectId: "toan", programName: "Hệ A", sequenceNumber: 1 };
+    const parse = (title: string, approvalStatus: "approved" | "archived") =>
+      parseStandardLessonRows([TEMPLATE_HEADERS, lessonRow({ "Bộ giáo án": "Hệ A", "Tên bài": title })], subjects, [{ ...existing, approvalStatus }]);
+    expect(parse("Phân số", "approved")).toMatchObject({ errors: [], duplicates: [{ row: 2 }] });
+    expect(parse("Tên mới", "approved").errors).toHaveLength(1);
+    expect(parse("Tên mới", "archived").lessons).toHaveLength(1);
+  });
+
+  test("a file without the program column still works", () => {
+    const drop = (cells: SheetCell[]) => cells.filter((_, index) => TEMPLATE_HEADERS[index] !== "Bộ giáo án");
+    expect(parseStandardLessonRows([drop(TEMPLATE_HEADERS), drop(lessonRow())], subjects, []).lessons).toHaveLength(1);
+  });
 });

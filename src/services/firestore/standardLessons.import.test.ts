@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { batchSet, batchCommit } = vi.hoisted(() => ({ batchSet: vi.fn(), batchCommit: vi.fn() }));
+const { batchSet, batchUpdate, batchCommit } = vi.hoisted(() => ({ batchSet: vi.fn(), batchUpdate: vi.fn(), batchCommit: vi.fn() }));
 
 vi.mock("firebase/firestore", () => ({
   addDoc: vi.fn(),
   collection: vi.fn((_db, name: string) => name),
+  deleteDoc: vi.fn(),
+  deleteField: vi.fn(),
   doc: vi.fn((parent: string) => ({ parent })),
   getDoc: vi.fn(),
   getDocsFromServer: vi.fn(),
@@ -16,11 +18,11 @@ vi.mock("firebase/firestore", () => ({
   startAfter: vi.fn(),
   Timestamp: { now: vi.fn() },
   where: vi.fn(),
-  writeBatch: vi.fn(() => ({ set: batchSet, commit: batchCommit })),
+  writeBatch: vi.fn(() => ({ set: batchSet, update: batchUpdate, commit: batchCommit })),
 }));
 vi.mock("@/services/firebase/firestoreClient", () => ({ db: {} }));
 
-import { importStandardLessons } from "@/services/firestore/standardLessons";
+import { importStandardLessons, transitionStandardLessons } from "@/services/firestore/standardLessons";
 
 const input = {
   title: "Phân số",
@@ -34,6 +36,7 @@ const input = {
 
 beforeEach(() => {
   batchSet.mockReset();
+  batchUpdate.mockReset();
   batchCommit.mockReset().mockResolvedValue(undefined);
 });
 
@@ -67,5 +70,27 @@ describe("importStandardLessons", () => {
   test("propagates commit errors (nothing was written)", async () => {
     batchCommit.mockRejectedValue(new Error("permission-denied"));
     await expect(importStandardLessons([input], "teacher-1")).rejects.toThrow("permission-denied");
+  });
+});
+
+test("admin import writes approved lessons directly", async () => {
+  await importStandardLessons([input], "admin-1", true);
+  expect(batchSet.mock.calls[0][1]).toMatchObject({ approvalStatus: "approved", everApproved: true });
+});
+
+describe("transitionStandardLessons", () => {
+  const draft = { id: "a", approvalStatus: "draft" as const };
+  test("writes one batch and skips ineligible lessons", async () => {
+    expect(await transitionStandardLessons([draft, { id: "b", approvalStatus: "archived" }], "approve")).toBe(1);
+    expect(batchCommit).toHaveBeenCalledTimes(1);
+    expect(batchUpdate.mock.calls.map((call) => call[1])).toEqual([{ approvalStatus: "approved", everApproved: true, updatedAt: "ts" }]);
+  });
+  test("submit does not mark the lesson as approved", async () => {
+    await transitionStandardLessons([draft], "submit");
+    expect(batchUpdate.mock.calls[0][1]).toEqual({ approvalStatus: "pending", updatedAt: "ts" });
+  });
+  test("refuses more than 300", async () => {
+    await expect(transitionStandardLessons(Array.from({ length: 301 }, () => draft), "submit")).rejects.toThrow("TOO_MANY_LESSONS");
+    expect(batchCommit).not.toHaveBeenCalled();
   });
 });

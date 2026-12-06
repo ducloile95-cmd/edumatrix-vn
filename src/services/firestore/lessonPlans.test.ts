@@ -107,6 +107,11 @@ describe("listLessonPlans", () => {
     expect(transactionUpdate).toHaveBeenCalledWith("sessions/session-new", expect.objectContaining({ lessonPlanId: "plan-1" }));
   });
 
+  test("createLessonPlan never writes standard lesson fields", async () => {
+    await createLessonPlan({ status: "draft", classId: "class-1", programName: "A", sequenceNumber: "1", durationMinutes: "90" } as never, "teacher-1");
+    for (const key of ["programName", "sequenceNumber", "durationMinutes"]) expect(transactionSet.mock.calls[0][1]).not.toHaveProperty(key);
+  });
+
   test("createLessonPlan never writes the UI-only isStandardLesson flag", async () => {
     transactionGet.mockResolvedValue({ exists: () => false });
     await createLessonPlan({ status: "draft", classId: "class-1", sessionId: null, isStandardLesson: false } as never, "teacher-1");

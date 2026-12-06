@@ -35,6 +35,7 @@ const DELETE = new Set([
   "announcements", "notification_reads", "chat_threads", "chat_tags", "viewer_dashboard",
   "messenger_connections", "messenger_delivery_events", "messenger_delivery_jobs", "messenger_link_nonces",
   "messenger_oauth_states", "messenger_psid_links", "messenger_conversation_tombstones",
+  "message_outbox", "messenger_webhook_events",
   "audit_logs", "account_activity", "usage_events",
 ]);
 

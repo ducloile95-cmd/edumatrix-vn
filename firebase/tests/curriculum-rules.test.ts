@@ -5,7 +5,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, Timestamp, writeBatch } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, setDoc, Timestamp, updateDoc, writeBatch } from "firebase/firestore";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -212,5 +212,104 @@ describe("Course Curriculum Items security rules", () => {
       doc(env.authenticatedContext("teacher-1").firestore(), "course_curriculum_items", "course-1_v1_s001"),
       { ...curriculumItem, title: "Mutated after publish" },
     ));
+  });
+});
+
+describe("Standard lesson workflow", () => {
+  const seed = (id: string, data: Record<string, unknown>) =>
+    env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "standard_lessons", id), { ...standardLesson, ...data }));
+  const db = (uid: string) => env.authenticatedContext(uid).firestore();
+  const ref = (uid: string, id = "w") => doc(db(uid), "standard_lessons", id);
+  const program = { programName: "TTH - Hệ A", sequenceNumber: 1 };
+
+  test("only an admin creates an approved lesson, and must flag it", async () => {
+    const approved = { ...standardLesson, ...program, approvalStatus: "approved" };
+    await assertSucceeds(setDoc(ref("admin-1"), { ...approved, createdBy: "admin-1", everApproved: true }));
+    await assertFails(setDoc(ref("admin-1", "x"), { ...approved, createdBy: "admin-1" }));
+    await assertFails(setDoc(ref("teacher-1", "y"), { ...approved, everApproved: true }));
+    await assertFails(setDoc(ref("teacher-1", "z"), { ...standardLesson, everApproved: true }));
+  });
+
+  test("rejects bad program fields", async () => {
+    for (const bad of [{ programName: "" }, { programName: "x".repeat(81) }, { sequenceNumber: 0 }, { sequenceNumber: 1000 }, { sequenceNumber: 1.5 }, { sequenceNumber: "1" }]) {
+      await assertFails(setDoc(ref("teacher-1"), { ...standardLesson, ...program, ...bad }));
+    }
+    await assertFails(setDoc(ref("teacher-1"), { ...standardLesson, programName: "Chỉ có bộ" }));
+  });
+
+  const allowed: Array<[string, string, string]> = [
+    ["teacher-1", "draft", "pending"], ["admin-1", "draft", "pending"], ["admin-1", "draft", "approved"],
+    ["admin-1", "pending", "approved"], ["admin-1", "pending", "draft"],
+    ["admin-1", "approved", "paused"], ["admin-1", "approved", "archived"],
+    ["admin-1", "paused", "approved"], ["admin-1", "paused", "draft"], ["admin-1", "paused", "archived"],
+  ];
+  const statuses = ["draft", "pending", "approved", "paused", "archived"];
+
+  test.each(["teacher-1", "teacher-2", "admin-1"])("transition table for %s", async (uid) => {
+    for (const from of statuses) for (const to of statuses) {
+      if (from === to) continue;
+      const wasApproved = ["approved", "paused", "archived"].includes(from);
+      await seed("w", { approvalStatus: from, ...(wasApproved ? { everApproved: true } : {}) });
+      const change = updateDoc(ref(uid), {
+        approvalStatus: to, updatedAt: Timestamp.now(), ...(wasApproved || to === "approved" ? { everApproved: true } : {}),
+      });
+      const ok = allowed.some(([who, a, b]) => who === uid && a === from && b === to);
+      await (ok ? assertSucceeds(change) : assertFails(change));
+    }
+  });
+
+  test("legacy approved lesson must be flagged when paused; the old UI can still archive", async () => {
+    await seed("w", { approvalStatus: "approved" });
+    await assertFails(updateDoc(ref("admin-1"), { approvalStatus: "paused", updatedAt: Timestamp.now() }));
+    await assertSucceeds(updateDoc(ref("admin-1"), { approvalStatus: "archived", updatedAt: Timestamp.now() }));
+  });
+
+  test("draft edit needs a new revision; only admin approves in the same write", async () => {
+    await seed("w", {});
+    await assertFails(updateDoc(ref("teacher-1"), { title: "B", updatedAt: Timestamp.now() }));
+    await assertFails(updateDoc(ref("teacher-1"), { title: "B", revision: 2, approvalStatus: "approved", everApproved: true, updatedAt: Timestamp.now() }));
+    await assertSucceeds(updateDoc(ref("teacher-1"), { title: "B", revision: 2, updatedAt: Timestamp.now() }));
+    await assertSucceeds(updateDoc(ref("admin-1"), { title: "C", revision: 3, approvalStatus: "approved", everApproved: true, updatedAt: Timestamp.now() }));
+    await assertFails(updateDoc(ref("admin-1"), { title: "D", revision: 4, updatedAt: Timestamp.now() }));
+  });
+
+  test("deletes only drafts that were never approved", async () => {
+    await seed("w", {});
+    await assertFails(deleteDoc(ref("teacher-2")));
+    await assertSucceeds(deleteDoc(ref("teacher-1")));
+    for (const data of [{ everApproved: true }, { approvalStatus: "pending" }, { approvalStatus: "approved" }, { approvalStatus: "paused" }, { approvalStatus: "archived" }]) {
+      await seed("w", data);
+      await assertFails(deleteDoc(ref("admin-1")));
+    }
+    await seed("w", {});
+    await assertSucceeds(deleteDoc(ref("admin-1")));
+  });
+
+  test("a batch of 300 works, and one bad lesson rejects the whole batch", async () => {
+    const database = db("admin-1");
+    const ids = Array.from({ length: 300 }, (_, index) => `b${index}`);
+    const change = (approvalStatus: string) => {
+      const batch = writeBatch(database);
+      ids.forEach((id) => batch.update(doc(database, "standard_lessons", id), { approvalStatus, everApproved: true, updatedAt: Timestamp.now() }));
+      return batch.commit();
+    };
+    const create = writeBatch(database);
+    ids.forEach((id, index) => create.set(doc(database, "standard_lessons", id), {
+      ...standardLesson, createdBy: "admin-1", programName: "A", sequenceNumber: index + 1, approvalStatus: "approved", everApproved: true,
+    }));
+    await assertSucceeds(create.commit());
+    await assertSucceeds(change("paused"));
+    await seed("b0", { approvalStatus: "archived", everApproved: true });
+    await assertFails(change("approved"));
+  }, 60_000);
+
+  test("a batch can mix 8 subjects", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      for (let index = 0; index < 8; index += 1) await setDoc(doc(ctx.firestore(), "subjects", `s${index}`), { name: `S${index}`, code: `s${index}`, status: "active" });
+    });
+    const database = db("admin-1");
+    const batch = writeBatch(database);
+    for (let index = 0; index < 8; index += 1) batch.set(doc(database, "standard_lessons", `m${index}`), { ...standardLesson, subjectId: `s${index}`, createdBy: "admin-1" });
+    await assertSucceeds(batch.commit());
   });
 });

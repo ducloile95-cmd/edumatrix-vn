@@ -572,7 +572,7 @@ service cloud.firestore {
 
     function validStandardLessonData(data) {
       return data.keys().hasAll(['title', 'subjectId', 'durationMinutes', 'objectives', 'preparation', 'activities', 'homework', 'approvalStatus', 'revision', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['title', 'subjectId', 'durationMinutes', 'objectives', 'preparation', 'activities', 'homework', 'approvalStatus', 'revision', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['programName', 'sequenceNumber', 'everApproved', 'title', 'subjectId', 'durationMinutes', 'objectives', 'preparation', 'activities', 'homework', 'approvalStatus', 'revision', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.subjectId is string &&
         data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 600 &&
@@ -580,9 +580,13 @@ service cloud.firestore {
         validLessonPlanPreparation(data.preparation) &&
         data.activities is list &&
         data.homework is string && data.homework.size() <= 10000 &&
-        data.approvalStatus in ['draft', 'pending', 'approved', 'archived'] &&
+        data.approvalStatus in ['draft', 'pending', 'approved', 'paused', 'archived'] &&
         data.revision is number &&
         data.createdBy is string &&
+        data.keys().hasAny(['programName']) == data.keys().hasAny(['sequenceNumber']) &&
+        (!data.keys().hasAny(['programName']) || (data.programName is string && data.programName.size() >= 1 && data.programName.size() <= 80)) &&
+        (!data.keys().hasAny(['sequenceNumber']) || (data.sequenceNumber is int && data.sequenceNumber >= 1 && data.sequenceNumber <= 999)) &&
+        (!data.keys().hasAny(['everApproved']) || data.everApproved == true) &&
         existsAfter(/databases/$(database)/documents/subjects/$(data.subjectId)) &&
         hasTimestamps(data);
     }
@@ -844,18 +848,21 @@ service cloud.firestore {
     }
 
     function validStandardLessonTransition() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
-      let creatorCanSubmit = resource.data.createdBy == request.auth.uid && resource.data.approvalStatus == 'draft' &&
-        request.resource.data.approvalStatus == 'pending' && changed.hasOnly(['approvalStatus', 'updatedAt']);
-      let canEditDraft = resource.data.approvalStatus == 'draft' && request.resource.data.approvalStatus == 'draft' &&
-        request.resource.data.revision == resource.data.revision + 1 &&
-        (isAdmin() || resource.data.createdBy == request.auth.uid);
-      let adminTransition = isAdmin() && changed.hasOnly(['approvalStatus', 'updatedAt']) &&
-        request.resource.data.revision == resource.data.revision && (
-          (resource.data.approvalStatus == 'pending' && request.resource.data.approvalStatus in ['approved', 'draft']) ||
-          (resource.data.approvalStatus == 'approved' && request.resource.data.approvalStatus == 'archived')
-        );
-      return creatorCanSubmit || canEditDraft || adminTransition;
+      let from = resource.data.approvalStatus;
+      let to = request.resource.data.approvalStatus;
+      let wasApproved = resource.data.get('everApproved', false);
+      let nowApproved = request.resource.data.get('everApproved', false);
+      let statusOnly = request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'everApproved', 'updatedAt']);
+      let owns = isAdmin() || resource.data.createdBy == request.auth.uid;
+      let canEditDraft = from == 'draft' && owns && request.resource.data.revision == resource.data.revision + 1 && (
+        (to == 'draft' && nowApproved == wasApproved) || (isAdmin() && to == 'approved' && nowApproved));
+      let canSubmit = statusOnly && owns && from == 'draft' && to == 'pending' && nowApproved == wasApproved;
+      let canModerate = statusOnly && isAdmin() && (nowApproved || !wasApproved) && (
+        (from == 'draft' && to == 'approved' && nowApproved) ||
+        (from == 'pending' && to in ['approved', 'draft']) ||
+        (from == 'approved' && (to == 'archived' || (to == 'paused' && nowApproved))) ||
+        (from == 'paused' && to in ['approved', 'draft', 'archived'] && nowApproved));
+      return canEditDraft || canSubmit || canModerate;
     }
 
     function validCurriculumStandardLesson(data) {
@@ -1567,11 +1574,13 @@ service cloud.firestore {
     match /standard_lessons/{lessonId} {
       allow read: if isStaff();
       allow create: if isStaff() && request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.approvalStatus == 'draft' && request.resource.data.revision == 1 &&
-        validStandardLessonData(request.resource.data);
+        request.resource.data.revision == 1 && validStandardLessonData(request.resource.data) && (
+          (request.resource.data.approvalStatus == 'draft' && !request.resource.data.keys().hasAny(['everApproved'])) ||
+          (isAdmin() && request.resource.data.approvalStatus == 'approved' && request.resource.data.get('everApproved', false)));
       allow update: if isStaff() && validStandardLessonData(request.resource.data) &&
         validStandardLessonTransition() && keepsImmutable(['createdBy', 'createdAt']);
-      allow delete: if false;
+      allow delete: if isStaff() && resource.data.approvalStatus == 'draft' && !resource.data.get('everApproved', false) &&
+        (isAdmin() || resource.data.createdBy == request.auth.uid);
     }
 
     match /course_curricula/{curriculumId} {

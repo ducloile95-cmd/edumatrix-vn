@@ -66,6 +66,11 @@ export async function createCourseCurriculumDraft(courseId: string, title: strin
       return [data.sequenceNumber, data] as const;
     }));
 
+    // Bai da tam dung/luu tru khong duoc gan tiep: rules se tu choi ca ban nhap.
+    const lessonIds = [...new Set([...previousItems.values()].flatMap((item) => item.standardLessonId ?? []))];
+    const lessonSnaps = await Promise.all(lessonIds.map((id) => transaction.get(doc(db, COLLECTIONS.STANDARD_LESSONS, id))));
+    const approvedIds = new Set(lessonSnaps.filter((snap) => snap.exists() && snap.data().approvalStatus === "approved").map((snap) => snap.id));
+
     const itemIds: string[] = [];
     let totalDurationMinutes = 0;
     for (let sequenceNumber = 1; sequenceNumber <= totalSessions; sequenceNumber += 1) {
@@ -80,7 +85,7 @@ export async function createCourseCurriculumDraft(courseId: string, title: strin
         sequenceNumber,
         subjectId: previous?.subjectId || courseData.subjectIds?.[0] || "",
         title: previous?.title || `Buổi ${sequenceNumber}`,
-        standardLessonId: previous?.standardLessonId ?? null,
+        standardLessonId: previous?.standardLessonId && approvedIds.has(previous.standardLessonId) ? previous.standardLessonId : null,
         durationMinutes,
         status: "draft",
         createdAt: serverTimestamp(),
@@ -260,4 +265,9 @@ export async function publishCourseCurriculum(courseId: string, version: number,
       updatedAt: serverTimestamp(),
     });
   });
+}
+
+export async function listCourseIdsUsingStandardLesson(lessonId: string): Promise<string[]> {
+  const items = await listAllQueryDocuments(COLLECTIONS.COURSE_CURRICULUM_ITEMS, [where("standardLessonId", "==", lessonId)], 100);
+  return [...new Set(items.map((item) => item.data().courseId as string))];
 }

@@ -35,6 +35,9 @@ export const lessonPlanFormSchema = z
     publicSummary: z.string().trim().default(""),
     status: z.enum(["draft", "published", "archived"]),
     isStandardLesson: z.boolean().optional().default(false),
+    programName: z.string().trim().max(80, "Bộ giáo án tối đa 80 ký tự").optional(),
+    sequenceNumber: z.string().trim().optional(),
+    durationMinutes: z.string().trim().optional(),
   })
   .refine((value) => !value.attachmentUrl || value.attachmentUrl.startsWith("https://"), {
     message: "Link phải bắt đầu bằng https://",
@@ -43,6 +46,16 @@ export const lessonPlanFormSchema = z
   .refine((value) => value.isStandardLesson || !!value.classId, {
     message: "Chọn lớp học trước khi lưu giáo án",
     path: ["classId"],
+  })
+  .superRefine((value, context) => {
+    if (!value.isStandardLesson) return;
+    const issue = (path: string, message: string) => context.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    if (!value.subjectId) issue("subjectId", "Chọn môn học");
+    if (value.title.length > 160) issue("title", "Tên bài tối đa 160 ký tự");
+    const duration = Number(value.durationMinutes);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 600) issue("durationMinutes", "Thời lượng từ 1 đến 600 phút");
+    if (value.programName && !/^[1-9]\d{0,2}$/.test(value.sequenceNumber ?? "")) issue("sequenceNumber", "STT là số nguyên từ 1 đến 999");
+    if (!value.programName && value.sequenceNumber) issue("programName", "Nhập bộ giáo án khi có STT");
   });
 
 export type LessonPlanFormValues = z.infer<typeof lessonPlanFormSchema>;
