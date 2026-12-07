@@ -194,11 +194,14 @@ async function importStudentGroup(rows: StudentImportRow[]): Promise<void> {
         parentUids: [],
         currentClassIds: classRef ? [classRef.id] : [],
         teacherIds: klass?.teacherIds ?? [],
-        staffNote: row.staffNote,
         status: row.status,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      // Phu huynh doc duoc ho so hoc sinh: ghi chu noi bo nam rieng o student_notes (rules chan staffNote khac rong).
+      if (row.staffNote) {
+        transaction.set(doc(db, COLLECTIONS.STUDENT_NOTES, row.code), { staffNote: row.staffNote, updatedAt: serverTimestamp() });
+      }
       if (classRef && klass) {
         transaction.set(doc(db, COLLECTIONS.ENROLLMENTS, `${classRef.id}_${row.code}`), {
           classId: classRef.id,

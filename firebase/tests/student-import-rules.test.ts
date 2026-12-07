@@ -39,7 +39,10 @@ beforeEach(async () => {
 
 const dbAs = (role: string) => testEnv.authenticatedContext(role, { email: `${role}@example.com`, email_verified: true }).firestore();
 
-function importGroup(role: string, { classId, status = "active" }: { classId: string | null; status?: string }) {
+function importGroup(
+  role: string,
+  { classId, status = "active", note = "", noteIn = "notes" }: { classId: string | null; status?: string; note?: string; noteIn?: "student" | "notes" },
+) {
   const db = dbAs(role);
   return runTransaction(db, async (transaction) => {
     const refs = codes.map((code) => doc(db, "students", code));
@@ -49,8 +52,10 @@ function importGroup(role: string, { classId, status = "active" }: { classId: st
       transaction.set(refs[index], {
         studentCode: code, fullName: code, nickname: "", dateOfBirth: "", parentUids: [],
         currentClassIds: classId ? [classId] : [], teacherIds: classId ? ["teacher"] : [],
-        staffNote: "", status, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        ...(noteIn === "student" ? { staffNote: note } : {}),
+        status, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
+      if (note && noteIn === "notes") transaction.set(doc(db, "student_notes", code), { staffNote: note, updatedAt: serverTimestamp() });
       if (classId) transaction.set(doc(db, "enrollments", `${classId}_${code}`), {
         classId, courseId: "course1", studentId: code, status: "active",
         joinedAt: Timestamp.fromDate(new Date("2025-09-01T00:00:00+07:00")), endedAt: null, version: 1, updatedAt: serverTimestamp(),
@@ -66,6 +71,12 @@ describe("student import group", () => {
   });
   test("admin saves ten inactive students without a class", async () => {
     await assertSucceeds(importGroup("admin", { classId: null, status: "inactive" }));
+  });
+  test("a staff note inside the student record is rejected", async () => {
+    await assertFails(importGroup("admin", { classId: "c1", note: "Lịch T3, T5", noteIn: "student" }));
+  });
+  test("admin saves ten students in one class with notes in student_notes", async () => {
+    await assertSucceeds(importGroup("admin", { classId: "c1", note: "Lịch T3, T5" }));
   });
   test("teacher and viewer cannot create classless students", async () => {
     await assertFails(importGroup("teacher", { classId: null }));

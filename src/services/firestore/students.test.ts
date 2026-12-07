@@ -316,6 +316,15 @@ describe("importStudents", () => {
     }));
   });
 
+  test("keeps staff notes out of the parent-readable student record", async () => {
+    await importStudents([importRow("A", { classId: "c1", staffNote: "Lịch T3, T5" }), importRow("B", { classId: "c1" })]);
+    const studentWrites = mocks.transactionSet.mock.calls.filter(([ref]) => String(ref.path).startsWith("students/"));
+    expect(studentWrites).toHaveLength(2);
+    studentWrites.forEach(([, data]) => expect(data).not.toHaveProperty("staffNote"));
+    expect(mocks.transactionSet).toHaveBeenCalledWith(expect.objectContaining({ path: "student_notes/A" }), expect.objectContaining({ staffNote: "Lịch T3, T5" }));
+    expect(mocks.transactionSet).not.toHaveBeenCalledWith(expect.objectContaining({ path: "student_notes/B" }), expect.anything());
+  });
+
   test("inactive students have no class", async () => {
     await importStudents([importRow("A", { status: "inactive" })]);
     expect(mocks.transactionSet).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "inactive", currentClassIds: [], teacherIds: [] }));
